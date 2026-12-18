@@ -16,19 +16,19 @@ namespace CadToolbox.Sockets
     {
         public static readonly List<SocketType> All = new List<SocketType>
         {
-            new SocketType { Code = "P10",   Name = "五孔插座 10A",   Layer = "插座",     DefaultHeight = 300 },
-            new SocketType { Code = "P16",   Name = "三孔插座 16A",   Layer = "插座",     DefaultHeight = 300 },
-            new SocketType { Code = "WP10",  Name = "防水五孔插座",   Layer = "插座",     DefaultHeight = 1300 },
-            new SocketType { Code = "WP16",  Name = "防水三孔 16A",   Layer = "插座",     DefaultHeight = 1300 },
-            new SocketType { Code = "AC",    Name = "空调插座 16A",   Layer = "插座",     DefaultHeight = 2200 },
-            new SocketType { Code = "USB",   Name = "五孔带 USB",     Layer = "插座",     DefaultHeight = 300 },
-            new SocketType { Code = "FLOOR", Name = "地面插座",       Layer = "插座",     DefaultHeight = 0 },
-            new SocketType { Code = "NET1",  Name = "网线面板单口",   Layer = "弱电点位", DefaultHeight = 300 },
-            new SocketType { Code = "NET2",  Name = "网线面板双口",   Layer = "弱电点位", DefaultHeight = 300 },
-            new SocketType { Code = "TEL",   Name = "电话面板",       Layer = "弱电点位", DefaultHeight = 300 },
-            new SocketType { Code = "AUDIO", Name = "音频面板",       Layer = "弱电点位", DefaultHeight = 300 },
-            new SocketType { Code = "HDMI",  Name = "HDMI 面板",      Layer = "弱电点位", DefaultHeight = 300 },
-            new SocketType { Code = "T380",  Name = "三相插座 380V", Layer = "插座",     DefaultHeight = 500 },
+            new SocketType { Code = "P10",   Name = "五孔插座 10A",   Layer = "E-插座",     DefaultHeight = 300 },
+            new SocketType { Code = "P16",   Name = "三孔插座 16A",   Layer = "E-插座",     DefaultHeight = 300 },
+            new SocketType { Code = "WP10",  Name = "防水五孔插座",   Layer = "E-插座",     DefaultHeight = 1300 },
+            new SocketType { Code = "WP16",  Name = "防水三孔 16A",   Layer = "E-插座",     DefaultHeight = 1300 },
+            new SocketType { Code = "AC",    Name = "空调插座 16A",   Layer = "E-插座",     DefaultHeight = 2200 },
+            new SocketType { Code = "USB",   Name = "五孔带 USB",     Layer = "E-插座",     DefaultHeight = 300 },
+            new SocketType { Code = "FLOOR", Name = "地面插座",       Layer = "E-插座",     DefaultHeight = 0 },
+            new SocketType { Code = "NET1",  Name = "网线面板单口",   Layer = "E-弱电点位", DefaultHeight = 300 },
+            new SocketType { Code = "NET2",  Name = "网线面板双口",   Layer = "E-弱电点位", DefaultHeight = 300 },
+            new SocketType { Code = "TEL",   Name = "电话面板",       Layer = "E-弱电点位", DefaultHeight = 300 },
+            new SocketType { Code = "AUDIO", Name = "音频面板",       Layer = "E-弱电点位", DefaultHeight = 300 },
+            new SocketType { Code = "HDMI",  Name = "HDMI 面板",      Layer = "E-弱电点位", DefaultHeight = 300 },
+            new SocketType { Code = "T380",  Name = "三相插座 380V", Layer = "E-插座",     DefaultHeight = 500 },
         };
 
         public static SocketType Find(string code)

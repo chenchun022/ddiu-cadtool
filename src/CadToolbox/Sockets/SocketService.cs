@@ -305,7 +305,7 @@ namespace CadToolbox.Sockets
                         };
                         space.AppendEntity(br);
                         tr.AddNewlyCreatedDBObject(br, true);
-                        SetAttributes(tr, br, type, req, btr.Name);
+                        SetSocketAttributes(tr, br, type, req, btr.Name);
                         SetSourceXData(db, tr, br, device.Handle.ToString(), type.Code);
 
                         x += 250;
@@ -318,7 +318,7 @@ namespace CadToolbox.Sockets
             return result;
         }
 
-        private static void SetAttributes(Transaction tr, BlockReference br,
+        public static void SetSocketAttributes(Transaction tr, BlockReference br,
             SocketType type, SocketRequirement req, string deviceName)
         {
             var btr = (BlockTableRecord)tr.GetObject(br.BlockTableRecord, OpenMode.ForRead);

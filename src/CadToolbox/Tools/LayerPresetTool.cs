@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using CadToolbox.Layers;
 using CadToolbox.Sdk;
@@ -119,6 +120,8 @@ namespace CadToolbox.Tools
                 Margin = new Thickness(0, 14, 0, 4)
             });
 
+            var catGrid = new UniformGrid { Columns = 2 };
+            panel.Children.Add(catGrid);
             foreach (var cat in LayerPresets.Categories)
             {
                 var layers = LayerPresets.All.Where(p => p.Category == cat).ToList();
@@ -164,7 +167,7 @@ namespace CadToolbox.Tools
                     inner.Children.Add(btn);
                 }
                 expander.Content = inner;
-                panel.Children.Add(expander);
+                catGrid.Children.Add(expander);
             }
 
             Content = panel;

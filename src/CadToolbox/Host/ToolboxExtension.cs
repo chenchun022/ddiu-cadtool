@@ -173,6 +173,7 @@ namespace CadToolbox.Host
                 dynamic subLayer = pop.AddSubMenu(pop.Count, "图层工具");
                 subLayer.AddMenuItem(subLayer.Count, "图层预设", Cancel + "_TB_LAYERS ");
                 subLayer.AddMenuItem(subLayer.Count, "一键生成全部图层", Cancel + "_TB_LAYERS_APPLY ");
+                subLayer.AddMenuItem(subLayer.Count, "打印样式", Cancel + "_TB_PLOT ");
 
                 dynamic subSocket = pop.AddSubMenu(pop.Count, "机电工具");
                 subSocket.AddMenuItem(subSocket.Count, "一键布置插座", Cancel + "_TB_SOCKET ");

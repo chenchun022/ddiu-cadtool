@@ -10,6 +10,7 @@ using Autodesk.AutoCAD.Geometry;
 using CadToolbox.Circuits;
 using CadToolbox.Layers;
 using CadToolbox.Lights;
+using CadToolbox.Modules;
 using CadToolbox.Sdk;
 
 namespace CadToolbox.Tools
@@ -38,6 +39,10 @@ namespace CadToolbox.Tools
         public string Zone { get; set; } = "";
         public string CircuitPrefix { get; set; } = "WL";
         public int CircuitStart { get; set; } = 1;
+        /// <summary>配电箱编号：图中无配电箱块时，线尾标注「接配电箱 {编号}」。</summary>
+        public string PanelLabel { get; set; } = "AL1";
+        /// <summary>当前选中的自定义灯具模块名（空=用内置类型）。</summary>
+        public string CustomModuleName { get; set; } = "";
 
         public UserControl CreateParameterView() => new LightingParameterView(this);
 
@@ -197,15 +202,111 @@ namespace CadToolbox.Tools
             var ordered = CircuitService.OrderByNearest(lights, panel);
             string circuitId = $"{CircuitPrefix}{CircuitStart}";
             int count = CircuitService.WireCircuit(doc.Database, tr, ordered, panel,
-                circuitId, LayerNames.灯具连线, LayerNames.回路编号);
+                circuitId, LayerNames.灯具连线, LayerNames.回路编号, PanelLabel);
 
             double totalPower = lights.Sum(br =>
                 double.TryParse(CircuitService.GetAttribute(tr, br, "POWER"),
                     out double w) ? w : 0);
             doc.Editor.WriteMessage(
                 $"\n[丢丢工具] 回路 {circuitId} 连线完成：{count} 盏灯，总功率 {totalPower:0.#}W" +
-                (panel.HasValue ? "，已连到配电箱。" : "。未找到配电箱块，连线未接箱（放一个配电箱块后重连）。"));
+                (panel.HasValue ? "，已连到配电箱。" : $"。线尾已标注接配电箱 {PanelLabel}。"));
             CircuitStart++;
+        }
+
+        // ---------- 连续点击放置 / 自定义模块 / 替换 ----------
+
+        /// <summary>连续点击放置当前灯具（Esc/右键结束）。</summary>
+        public void PlaceContinuous()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            var ed = doc.Editor;
+            int count = 0;
+            while (true)
+            {
+                var result = ed.GetPoint(
+                    $"\n点击放置{CurrentDisplayName()}（Esc 结束，已放 {count} 盏）：");
+                if (result.Status != PromptStatus.OK) break;
+                using (doc.LockDocument())
+                using (var tr = doc.Database.TransactionManager.StartTransaction())
+                {
+                    PlaceOne(doc.Database, tr, result.Value);
+                    tr.Commit();
+                }
+                count++;
+            }
+            ed.WriteMessage($"\n[丢丢工具] 连续放置完成：{CurrentDisplayName()} ×{count}。");
+        }
+
+        private string CurrentDisplayName() =>
+            string.IsNullOrEmpty(CustomModuleName) ? CurrentType.Name : CustomModuleName;
+
+        /// <summary>放一盏当前灯具（自定义模块优先：符号块存在则用它）。</summary>
+        private void PlaceOne(Database db, Transaction tr, Point3d position)
+        {
+            var custom = string.IsNullOrEmpty(CustomModuleName)
+                ? null
+                : CustomModuleStore.Load("light")
+                    .FirstOrDefault(m => m.Name == CustomModuleName);
+            if (custom != null && !string.IsNullOrEmpty(custom.SymbolBlock))
+            {
+                var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
+                if (bt.Has(custom.SymbolBlock))
+                {
+                    var space = (BlockTableRecord)tr.GetObject(
+                        db.CurrentSpaceId, OpenMode.ForWrite);
+                    var br = new BlockReference(position, bt[custom.SymbolBlock])
+                    {
+                        LayerId = Layers.LayerService.EnsureLayer(db, tr, LayerNames.天花灯具)
+                    };
+                    space.AppendEntity(br);
+                    tr.AddNewlyCreatedDBObject(br, true);
+                    return;
+                }
+            }
+            var type = custom != null
+                ? new LightType { Code = "CUSTOM", Name = custom.Name, DefaultPower = custom.PowerW }
+                : CurrentType;
+            LightService.PlaceLight(db, tr, type,
+                custom != null ? custom.PowerW : PowerW, Zone, position);
+        }
+
+        /// <summary>把框选的灯具替换为当前类型/功率（保留位置与回路属性）。</summary>
+        public void ReplaceSelected()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            var sel = doc.Editor.GetSelection(new PromptSelectionOptions
+            {
+                MessageForAdding = "\n框选要替换的灯具："
+            });
+            if (sel.Status != PromptStatus.OK) return;
+
+            int count = 0;
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var lights = LightService.CollectLights(doc.Database, tr,
+                    sel.Value.GetObjectIds().ToList());
+                foreach (var old in lights)
+                {
+                    var pos = old.Position;
+                    string circuit = CircuitService.GetAttribute(tr, old, "CIRCUIT");
+                    string seq = CircuitService.GetAttribute(tr, old, "SEQ");
+                    string zone = CircuitService.GetAttribute(tr, old, "ZONE");
+                    old.UpgradeOpen();
+                    old.Erase();
+                    var placed = LightService.PlaceLight(doc.Database, tr,
+                        CurrentType, PowerW,
+                        string.IsNullOrEmpty(zone) ? Zone : zone, pos);
+                    CircuitService.SetAttribute(tr, placed, "CIRCUIT", circuit);
+                    CircuitService.SetAttribute(tr, placed, "SEQ", seq);
+                    count++;
+                }
+                tr.Commit();
+            }
+            doc.Editor.WriteMessage(
+                $"\n[丢丢工具] 已替换 {count} 盏为{CurrentType.Name}（{PowerW:0.#}W）。");
         }
 
         // ---------- 统计 ----------
@@ -247,26 +348,36 @@ namespace CadToolbox.Tools
         }
     }
 
+    /// <summary>两栏布局：左=模块与布置，右=回路/自定义/统计。</summary>
     public class LightingParameterView : UserControl
     {
         public LightingParameterView(LightingTool tool)
         {
-            var panel = new StackPanel { Margin = new Thickness(4, 8, 4, 8) };
+            var grid = new Grid { Margin = new Thickness(4, 8, 4, 8) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var left = new StackPanel();
+            var right = new StackPanel();
+            Grid.SetColumn(left, 0);
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(left);
+            grid.Children.Add(right);
 
             TextBlock Label(string text) => new TextBlock
             {
                 Text = text,
                 FontWeight = FontWeights.SemiBold,
-                Margin = new Thickness(0, 12, 0, 4)
+                Margin = new Thickness(0, 10, 0, 4)
             };
             Button CmdButton(string text, string command)
             {
                 var btn = new Button
                 {
                     Content = text,
-                    Height = 32,
-                    Padding = new Thickness(14, 0, 14, 0),
-                    Margin = new Thickness(0, 6, 8, 0),
+                    Height = 30,
+                    Padding = new Thickness(10, 0, 10, 0),
+                    Margin = new Thickness(0, 4, 6, 0),
                     HorizontalAlignment = HorizontalAlignment.Left,
                     Cursor = System.Windows.Input.Cursors.Hand
                 };
@@ -282,14 +393,14 @@ namespace CadToolbox.Tools
                 var row = new StackPanel
                 {
                     Orientation = Orientation.Horizontal,
-                    Margin = new Thickness(0, 3, 0, 3)
+                    Margin = new Thickness(0, 2, 0, 2)
                 };
                 row.Children.Add(new TextBlock
                 {
-                    Text = label, Width = 130,
+                    Text = label, Width = 110,
                     VerticalAlignment = VerticalAlignment.Center
                 });
-                var txt = new TextBox { Text = value.ToString("0.#"), Width = 90 };
+                var txt = new TextBox { Text = value.ToString("0.#"), Width = 80 };
                 txt.TextChanged += (s, e) =>
                 {
                     if (double.TryParse(txt.Text, out double v)) set(v);
@@ -297,71 +408,79 @@ namespace CadToolbox.Tools
                 row.Children.Add(txt);
                 return row;
             }
+            StackPanel TextRow(string label, string value, Action<string> set)
+            {
+                var row = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Margin = new Thickness(0, 2, 0, 2)
+                };
+                row.Children.Add(new TextBlock
+                {
+                    Text = label, Width = 110,
+                    VerticalAlignment = VerticalAlignment.Center
+                });
+                var txt = new TextBox { Text = value, Width = 130 };
+                txt.TextChanged += (s, e) => set(txt.Text.Trim());
+                row.Children.Add(txt);
+                return row;
+            }
 
-            panel.Children.Add(Label("灯具模块"));
+            // 左栏：模块 + 布置
+            left.Children.Add(Label("灯具模块"));
             var combo = new ComboBox
             {
-                Width = 180,
+                Width = 200,
                 HorizontalAlignment = HorizontalAlignment.Left,
                 ItemsSource = LightTypes.All.Select(t => $"{t.Name}（默认 {t.DefaultPower:0.#}W）").ToList(),
                 SelectedIndex = LightTypes.All.FindIndex(t => t.Code == tool.TypeCode)
             };
-            panel.Children.Add(combo);
+            left.Children.Add(combo);
             var powerRow = NumRow("功率（W）", tool.PowerW, v => tool.PowerW = v);
             combo.SelectionChanged += (s, e) =>
             {
                 if (combo.SelectedIndex < 0) return;
                 var type = LightTypes.All[combo.SelectedIndex];
                 tool.TypeCode = type.Code;
+                tool.CustomModuleName = "";
                 tool.PowerW = type.DefaultPower;
-                var txt = (TextBox)powerRow.Children[1];
-                txt.Text = tool.PowerW.ToString("0.#");
+                ((TextBox)powerRow.Children[1]).Text = tool.PowerW.ToString("0.#");
             };
-            panel.Children.Add(powerRow);
+            left.Children.Add(powerRow);
+            left.Children.Add(TextRow("区域名称", tool.Zone, v => tool.Zone = v));
 
-            var zoneRow = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 3, 0, 3)
-            };
-            zoneRow.Children.Add(new TextBlock
-            {
-                Text = "区域名称", Width = 130,
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            var txtZone = new TextBox { Text = tool.Zone, Width = 160 };
-            txtZone.TextChanged += (s, e) => tool.Zone = txtZone.Text.Trim();
-            zoneRow.Children.Add(txtZone);
-            panel.Children.Add(zoneRow);
+            left.Children.Add(Label("布置参数"));
+            left.Children.Add(NumRow("间距 X（mm）", tool.Spacing, v => tool.Spacing = v));
+            left.Children.Add(NumRow("间距 Y（网格）", tool.SpacingY, v => tool.SpacingY = v));
+            left.Children.Add(NumRow("边距（mm）", tool.Margin, v => tool.Margin = v));
+            left.Children.Add(NumRow("偏移（正=左侧）", tool.OffsetMm, v => tool.OffsetMm = v));
 
-            panel.Children.Add(Label("布置参数"));
-            panel.Children.Add(NumRow("间距 X（mm）", tool.Spacing, v => tool.Spacing = v));
-            panel.Children.Add(NumRow("间距 Y（mm，网格）", tool.SpacingY, v => tool.SpacingY = v));
-            panel.Children.Add(NumRow("边距（mm）", tool.Margin, v => tool.Margin = v));
-            panel.Children.Add(NumRow("偏移（mm，正=左侧）", tool.OffsetMm, v => tool.OffsetMm = v));
-
-            var rowDeploy = new StackPanel { Orientation = Orientation.Horizontal };
+            var rowDeploy = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             rowDeploy.Children.Add(CmdButton("两线中心线布置", "TB_LIGHT_TWOLINE"));
             rowDeploy.Children.Add(CmdButton("区域网格布置", "TB_LIGHT_GRID"));
             rowDeploy.Children.Add(CmdButton("沿单线布置", "TB_LIGHT_LINE"));
-            panel.Children.Add(rowDeploy);
+            rowDeploy.Children.Add(CmdButton("连续点击放置", "TB_LIGHT_PLACE"));
+            rowDeploy.Children.Add(CmdButton("替换选中灯具", "TB_LIGHT_REPLACE"));
+            left.Children.Add(rowDeploy);
 
-            panel.Children.Add(Label("回路连线"));
+            // 右栏：回路 + 自定义模块 + 统计
+            right.Children.Add(Label("回路连线"));
+            right.Children.Add(TextRow("配电箱编号", tool.PanelLabel, v => tool.PanelLabel = v));
             var circuitRow = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Margin = new Thickness(0, 3, 0, 3)
+                Margin = new Thickness(0, 2, 0, 2)
             };
             circuitRow.Children.Add(new TextBlock
             {
-                Text = "回路前缀/起始号", Width = 130,
+                Text = "回路前缀/起始号", Width = 110,
                 VerticalAlignment = VerticalAlignment.Center
             });
-            var txtPrefix = new TextBox { Text = tool.CircuitPrefix, Width = 60 };
+            var txtPrefix = new TextBox { Text = tool.CircuitPrefix, Width = 50 };
             txtPrefix.TextChanged += (s, e) => tool.CircuitPrefix = txtPrefix.Text.Trim();
             var txtStart = new TextBox
             {
-                Text = tool.CircuitStart.ToString(), Width = 50,
+                Text = tool.CircuitStart.ToString(), Width = 44,
                 Margin = new Thickness(6, 0, 0, 0)
             };
             txtStart.TextChanged += (s, e) =>
@@ -370,20 +489,77 @@ namespace CadToolbox.Tools
             };
             circuitRow.Children.Add(txtPrefix);
             circuitRow.Children.Add(txtStart);
-            panel.Children.Add(circuitRow);
+            right.Children.Add(circuitRow);
 
-            var rowWire = new StackPanel { Orientation = Orientation.Horizontal };
+            var rowWire = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             rowWire.Children.Add(CmdButton("按区域一键连线", "TB_LIGHT_WIRE_ZONE"));
             rowWire.Children.Add(CmdButton("框选灯具连线", "TB_LIGHT_WIRE_SEL"));
-            panel.Children.Add(rowWire);
+            right.Children.Add(rowWire);
+            right.Children.Add(new TextBlock
+            {
+                Text = "正交走线自动避重叠；图中无配电箱块时线尾标注接配电箱编号。",
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.7,
+                Margin = new Thickness(0, 4, 0, 0)
+            });
 
-            panel.Children.Add(Label("统计"));
-            var rowStat = new StackPanel { Orientation = Orientation.Horizontal };
+            right.Children.Add(Label("自定义模块"));
+            var customList = new ComboBox
+            {
+                Width = 200,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                ItemsSource = CustomModuleStore.Load("light")
+                    .Select(m => $"{m.Name}（{m.PowerW:0.#}W）").ToList()
+            };
+            customList.SelectionChanged += (s, e) =>
+            {
+                var mods = CustomModuleStore.Load("light");
+                if (customList.SelectedIndex >= 0 &&
+                    customList.SelectedIndex < mods.Count)
+                {
+                    tool.CustomModuleName = mods[customList.SelectedIndex].Name;
+                    tool.PowerW = mods[customList.SelectedIndex].PowerW;
+                }
+            };
+            right.Children.Add(customList);
+            var txtCustomName = new TextBox { Width = 130, Margin = new Thickness(0, 4, 6, 0) };
+            var rowCustom = new WrapPanel { Margin = new Thickness(0, 2, 0, 0) };
+            rowCustom.Children.Add(txtCustomName);
+            var btnSaveCustom = new Button
+            {
+                Content = "存为自定义模块",
+                Height = 28,
+                Padding = new Thickness(10, 0, 10, 0),
+                Margin = new Thickness(0, 4, 6, 0)
+            };
+            btnSaveCustom.Click += (s, e) =>
+            {
+                var name = txtCustomName.Text.Trim();
+                if (string.IsNullOrEmpty(name)) return;
+                CustomModuleStore.Save(new CustomModule
+                {
+                    Kind = "light", Name = name, PowerW = tool.PowerW
+                });
+                tool.CustomModuleName = name;
+                Ui.ToolboxWindow.OpenTool(tool.FindSelf());
+            };
+            rowCustom.Children.Add(btnSaveCustom);
+            right.Children.Add(rowCustom);
+            right.Children.Add(new TextBlock
+            {
+                Text = "填名称+左侧功率存为自定义模块，下拉选中后布置/连续放置即用它。",
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.7,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+
+            right.Children.Add(Label("统计"));
+            var rowStat = new WrapPanel();
             rowStat.Children.Add(CmdButton("灯具统计", "TB_LIGHT_STAT"));
             rowStat.Children.Add(CmdButton("统计并导出 CSV", "TB_LIGHT_STAT_CSV"));
-            panel.Children.Add(rowStat);
+            right.Children.Add(rowStat);
 
-            Content = panel;
+            Content = grid;
         }
     }
 }

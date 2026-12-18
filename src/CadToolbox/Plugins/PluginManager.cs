@@ -140,6 +140,12 @@ namespace CadToolbox.Plugins
                 "一键连线：按区域或框选，就近串链连到配电箱，" +
                 "标注回路编号与线序（WL1-1、WL1-2…）。\n" +
                 "统计按类型数量与功率，可导出 CSV。");
+            AddBuiltIn(new Tools.PlotStyleTool(), "图层工具", "打印样式",
+                "一键安装并应用预置 CTB 打印线型", "layers-32.png",
+                "预置 5 个打印样式（Trendzone 线型改名）：丢丢-A1细线（推荐）、" +
+                "丢丢-A1、丢丢-A3、丢丢-A3加强、丢丢-极简。\n" +
+                "点「安装并应用」写入 CAD 打印样式目录并设为当前图纸所有布局的" +
+                "打印样式，打印时直接选预置线型。图层颜色层次已与 CTB 对齐。");
         }
 
         private static void AddBuiltIn(IToolboxPlugin plugin, string category,

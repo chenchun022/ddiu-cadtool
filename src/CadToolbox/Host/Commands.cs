@@ -121,6 +121,85 @@ namespace CadToolbox.Host
         [CommandMethod("TB_LIGHT_STAT_CSV", CommandFlags.Modal)]
         public void LightStatCsv() => LightTool().Statistics(exportCsv: true);
 
+        [CommandMethod("TB_LIGHT_PLACE", CommandFlags.Modal)]
+        public void LightPlace() => LightTool().PlaceContinuous();
+
+        [CommandMethod("TB_LIGHT_REPLACE", CommandFlags.Modal)]
+        public void LightReplace() => LightTool().ReplaceSelected();
+
+        [CommandMethod("TB_SOCKET_PLACE", CommandFlags.Modal)]
+        public void SocketPlace() => SocketTool().PlaceContinuous();
+
+        [CommandMethod("TB_SOCKET_REPLACE", CommandFlags.Modal)]
+        public void SocketReplace() => SocketTool().ReplaceSelected();
+
+        [CommandMethod("TB_PLOT", CommandFlags.Modal)]
+        public void Plot() => OpenBuiltIn("com.cadtoolbox.plotstyle");
+
+        [CommandMethod("TB_PLOT_APPLY", CommandFlags.Modal)]
+        public void PlotApply()
+        {
+            if (PlotStyleCommands.PendingStyle != null)
+                PlotTool().InstallAndApply(PlotStyleCommands.PendingStyle);
+        }
+
+        [CommandMethod("TB_PLOT_INSTALL_ALL", CommandFlags.Modal)]
+        public void PlotInstallAll() => PlotTool().InstallAll();
+
+        private static PlotStyleTool PlotTool()
+        {
+            PluginManager.Initialize();
+            foreach (var tool in PluginManager.Tools)
+                if (tool.Id == "com.cadtoolbox.plotstyle")
+                    return (PlotStyleTool)tool.GetInstance();
+            return new PlotStyleTool();
+        }
+
+        // ---------- 快捷键（短命令，与 TB_* 等效）----------
+        // DDT 工具箱 | DLAY 图层 | DSKT 插座 | DLGT 灯具 | DPLT 打印样式
+        // DZ0 Z归0 | DHAT 填充 | DRQD 排布 | DGEN 全图生成插座
+        // DWIR 插座连线 | DLWR 灯具连线 | DSTA 统计（插座+灯具）
+
+        [CommandMethod("DDT", CommandFlags.Modal)]
+        public void ShortcutToolbox() => ToolboxWindow.ShowToolbox();
+
+        [CommandMethod("DLAY", CommandFlags.Modal)]
+        public void ShortcutLayers() => OpenBuiltIn("com.cadtoolbox.layers");
+
+        [CommandMethod("DSKT", CommandFlags.Modal)]
+        public void ShortcutSocket() => OpenBuiltIn("com.cadtoolbox.socket");
+
+        [CommandMethod("DLGT", CommandFlags.Modal)]
+        public void ShortcutLight() => OpenBuiltIn("com.cadtoolbox.lighting");
+
+        [CommandMethod("DPLT", CommandFlags.Modal)]
+        public void ShortcutPlot() => OpenBuiltIn("com.cadtoolbox.plotstyle");
+
+        [CommandMethod("DZ0", CommandFlags.Modal)]
+        public void ShortcutZZero() => OpenBuiltIn("com.cadtoolbox.zzero");
+
+        [CommandMethod("DHAT", CommandFlags.Modal)]
+        public void ShortcutHatch() => OpenBuiltIn("com.cadtoolbox.hatchpattern");
+
+        [CommandMethod("DRQD", CommandFlags.Modal)]
+        public void ShortcutRqd() => RunBuiltIn("com.cadtoolbox.rqd");
+
+        [CommandMethod("DGEN", CommandFlags.Modal)]
+        public void ShortcutGenSocket() => SocketTool().GenerateAll();
+
+        [CommandMethod("DWIR", CommandFlags.Modal)]
+        public void ShortcutWireSocket() => SocketTool().WireAll();
+
+        [CommandMethod("DLWR", CommandFlags.Modal)]
+        public void ShortcutWireLight() => LightTool().WireByZone();
+
+        [CommandMethod("DSTA", CommandFlags.Modal)]
+        public void ShortcutStats()
+        {
+            SocketTool().Statistics(exportCsv: false);
+            LightTool().Statistics(exportCsv: false);
+        }
+
         private static LightingTool LightTool()
         {
             PluginManager.Initialize();

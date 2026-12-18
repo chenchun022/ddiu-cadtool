@@ -9,7 +9,7 @@ namespace CadToolbox.Lights
         public string Name { get; set; }
         /// <summary>默认功率（W），布置时可改。</summary>
         public double DefaultPower { get; set; }
-        public string Layer { get; set; } = "天花灯具";
+        public string Layer { get; set; } = "T-天花灯具";
     }
 
     public static class LightTypes
@@ -22,7 +22,7 @@ namespace CadToolbox.Lights
             new LightType { Code = "RDOWN",  Name = "内嵌筒灯", DefaultPower = 12 },
             new LightType { Code = "PEND",   Name = "吊灯",     DefaultPower = 40 },
             new LightType { Code = "CEIL",   Name = "吸顶灯",   DefaultPower = 24 },
-            new LightType { Code = "STRIP",  Name = "灯带",     DefaultPower = 10, Layer = "天花灯具" },
+            new LightType { Code = "STRIP",  Name = "灯带",     DefaultPower = 10, Layer = "T-天花灯具" },
             new LightType { Code = "PANEL",  Name = "面板灯",   DefaultPower = 36 },
         };
 

@@ -63,7 +63,7 @@ namespace CadToolbox.Ui
         private ToolboxWindow()
         {
             Title = "丢丢工具";
-            Width = 780;
+            Width = 900;
             Height = 500;
             MinWidth = 560;
             MinHeight = 380;

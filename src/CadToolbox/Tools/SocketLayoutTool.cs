@@ -9,6 +9,7 @@ using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
 using CadToolbox.Circuits;
 using CadToolbox.Layers;
+using CadToolbox.Modules;
 using CadToolbox.Sockets;
 using CadToolbox.Sdk;
 
@@ -34,6 +35,8 @@ namespace CadToolbox.Tools
         /// <summary>插座回路前缀（普通 WP、24 小时 WP24、380V 三相 TP）。</summary>
         public string CircuitPrefix { get; set; } = "WP";
         public int CircuitStart { get; set; } = 1;
+        /// <summary>配电箱编号：图中无配电箱块时，线尾标注「接配电箱 {编号}」。</summary>
+        public string PanelLabel { get; set; } = "AL1";
 
         /// <summary>当前正在编辑的设备定义（点选设备后填入）。</summary>
         public DeviceSocketDefinition CurrentDefinition { get; set; }
@@ -257,13 +260,107 @@ namespace CadToolbox.Tools
                 string circuitId = $"{group.Key}{n++}";
                 var ordered = CircuitService.OrderByNearest(group.ToList(), panel);
                 int count = CircuitService.WireCircuit(doc.Database, tr, ordered, panel,
-                    circuitId, LayerNames.插座连线, LayerNames.回路编号);
+                    circuitId, LayerNames.插座连线, LayerNames.回路编号, PanelLabel);
                 report.Add($"{circuitId}×{count}");
             }
             CircuitStart = n;
             doc.Editor.WriteMessage(
                 $"\n[丢丢工具] 插座连线完成：{string.Join("，", report)}" +
-                (panel.HasValue ? "，已连到配电箱。" : "。未找到配电箱块，连线未接箱。"));
+                (panel.HasValue ? "，已连到配电箱。" : $"。线尾已标注接配电箱 {PanelLabel}。"));
+        }
+
+        // ---------- 连续点击放置 / 替换 ----------
+
+        /// <summary>
+        /// 连续点击放置插座：用当前定义的第一条需求（类型/高度/用途/
+        /// 电压/24h），Esc 结束。未选设备时默认五孔 H:300。
+        /// </summary>
+        public void PlaceContinuous()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            var ed = doc.Editor;
+            var req = CurrentDefinition?.Requirements.FirstOrDefault()
+                ?? new SocketRequirement();
+            var type = SocketTypes.Find(req.TypeCode);
+            int count = 0;
+            while (true)
+            {
+                var result = ed.GetPoint(
+                    $"\n点击放置{type.Name}" +
+                    (string.IsNullOrEmpty(req.Usage) ? "" : $"（{req.Usage}）") +
+                    $" H:{req.Height}（Esc 结束，已放 {count} 个）：");
+                if (result.Status != PromptStatus.OK) break;
+                using (doc.LockDocument())
+                using (var tr = doc.Database.TransactionManager.StartTransaction())
+                {
+                    PlaceOneSocket(doc.Database, tr, type, req, result.Value);
+                    tr.Commit();
+                }
+                count++;
+            }
+            ed.WriteMessage($"\n[丢丢工具] 连续放置完成：{type.Name} ×{count}。");
+        }
+
+        private void PlaceOneSocket(Database db, Transaction tr,
+            SocketType type, SocketRequirement req, Autodesk.AutoCAD.Geometry.Point3d pos)
+        {
+            var space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForWrite);
+            var br = new BlockReference(pos,
+                SocketService.EnsureSymbolBlock(db, tr, type))
+            {
+                LayerId = Layers.LayerService.EnsureLayer(db, tr, type.Layer)
+            };
+            space.AppendEntity(br);
+            tr.AddNewlyCreatedDBObject(br, true);
+            SocketService.SetSocketAttributes(tr, br, type, req, "手动放置");
+        }
+
+        /// <summary>把框选插座替换为当前定义第一条需求（保留位置/回路）。</summary>
+        public void ReplaceSelected()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            var sel = doc.Editor.GetSelection(new PromptSelectionOptions
+            {
+                MessageForAdding = "\n框选要替换的插座："
+            });
+            if (sel.Status != PromptStatus.OK) return;
+            var req = CurrentDefinition?.Requirements.FirstOrDefault()
+                ?? new SocketRequirement();
+            var type = SocketTypes.Find(req.TypeCode);
+
+            int count = 0;
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var sockets = SocketService.CollectSockets(doc.Database, tr,
+                    sel.Value.GetObjectIds().ToList());
+                foreach (var old in sockets)
+                {
+                    var pos = old.Position;
+                    string circuit = CircuitService.GetAttribute(tr, old, "CIRCUIT");
+                    string seq = CircuitService.GetAttribute(tr, old, "SEQ");
+                    old.UpgradeOpen();
+                    old.Erase();
+                    var space = (BlockTableRecord)tr.GetObject(
+                        doc.Database.CurrentSpaceId, OpenMode.ForWrite);
+                    var br = new BlockReference(pos,
+                        SocketService.EnsureSymbolBlock(doc.Database, tr, type))
+                    {
+                        LayerId = Layers.LayerService.EnsureLayer(
+                            doc.Database, tr, type.Layer)
+                    };
+                    space.AppendEntity(br);
+                    tr.AddNewlyCreatedDBObject(br, true);
+                    SocketService.SetSocketAttributes(tr, br, type, req, "替换");
+                    CircuitService.SetAttribute(tr, br, "CIRCUIT", circuit);
+                    CircuitService.SetAttribute(tr, br, "SEQ", seq);
+                    count++;
+                }
+                tr.Commit();
+            }
+            doc.Editor.WriteMessage($"\n[丢丢工具] 已替换 {count} 个插座为{type.Name}。");
         }
 
         // ---------- 第 3 步：统计 ----------
@@ -308,7 +405,16 @@ namespace CadToolbox.Tools
     {
         public SocketParameterView(SocketLayoutTool tool)
         {
-            var panel = new StackPanel { Margin = new Thickness(4, 8, 4, 8) };
+            var grid = new Grid { Margin = new Thickness(4, 8, 4, 8) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(16) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+            var panel = new StackPanel();   // 左栏：定义
+            var right = new StackPanel();   // 右栏：生成/连线/统计
+            Grid.SetColumn(panel, 0);
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(panel);
+            grid.Children.Add(right);
 
             TextBlock Label(string text) => new TextBlock
             {
@@ -478,8 +584,8 @@ namespace CadToolbox.Tools
                 panel.Children.Add(rowEdit);
             }
 
-            // 第 2 步：一键生成
-            panel.Children.Add(Label("第 2 步：一键生成插座"));
+            // 第 2 步：一键生成（右栏）
+            right.Children.Add(Label("第 2 步：一键生成插座"));
             var chkClear = new CheckBox
             {
                 Content = "生成前清除该设备之前生成的插座（防重复）",
@@ -488,28 +594,51 @@ namespace CadToolbox.Tools
             };
             chkClear.Checked += (s, e) => tool.ClearOld = true;
             chkClear.Unchecked += (s, e) => tool.ClearOld = false;
-            panel.Children.Add(chkClear);
+            right.Children.Add(chkClear);
 
-            var rowGen = new StackPanel { Orientation = Orientation.Horizontal };
+            var rowGen = new WrapPanel();
             rowGen.Children.Add(CmdButton("全图设备一键生成", "TB_SOCKET_GEN_ALL"));
             rowGen.Children.Add(CmdButton("框选设备生成", "TB_SOCKET_GEN_SEL"));
-            panel.Children.Add(rowGen);
+            rowGen.Children.Add(CmdButton("连续点击放置", "TB_SOCKET_PLACE"));
+            rowGen.Children.Add(CmdButton("替换选中插座", "TB_SOCKET_REPLACE"));
+            right.Children.Add(rowGen);
 
-            // 连线
-            panel.Children.Add(Label("一键连线（自动分 24h / 380V / 普通回路）"));
-            var rowWire = new StackPanel { Orientation = Orientation.Horizontal };
+            // 连线（右栏）
+            right.Children.Add(Label("一键连线（自动分 24h / 380V / 普通回路）"));
+            var panelRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Margin = new Thickness(0, 2, 0, 2)
+            };
+            panelRow.Children.Add(new TextBlock
+            {
+                Text = "配电箱编号", Width = 80,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var txtPanel = new TextBox { Text = tool.PanelLabel, Width = 90 };
+            txtPanel.TextChanged += (s, e) => tool.PanelLabel = txtPanel.Text.Trim();
+            panelRow.Children.Add(txtPanel);
+            right.Children.Add(panelRow);
+            var rowWire = new WrapPanel();
             rowWire.Children.Add(CmdButton("全图插座连线", "TB_SOCKET_WIRE_ALL"));
             rowWire.Children.Add(CmdButton("框选插座连线", "TB_SOCKET_WIRE_SEL"));
-            panel.Children.Add(rowWire);
+            right.Children.Add(rowWire);
+            right.Children.Add(new TextBlock
+            {
+                Text = "正交走线自动避重叠；无配电箱块时线尾标注接配电箱编号。",
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.7,
+                Margin = new Thickness(0, 4, 0, 0)
+            });
 
-            // 第 3 步：统计
-            panel.Children.Add(Label("第 3 步：统计"));
-            var rowStat = new StackPanel { Orientation = Orientation.Horizontal };
+            // 第 3 步：统计（右栏）
+            right.Children.Add(Label("第 3 步：统计"));
+            var rowStat = new WrapPanel();
             rowStat.Children.Add(CmdButton("插座统计", "TB_SOCKET_STAT"));
             rowStat.Children.Add(CmdButton("统计并导出 CSV", "TB_SOCKET_STAT_CSV"));
-            panel.Children.Add(rowStat);
+            right.Children.Add(rowStat);
 
-            Content = panel;
+            Content = grid;
         }
     }
 }
