@@ -1,0 +1,16 @@
+{
+  "电视":   [{"TypeCode":"P10","Count":2,"Height":300},{"TypeCode":"NET1","Count":1,"Height":300},{"TypeCode":"HDMI","Count":1,"Height":300}],
+  "冰箱":   [{"TypeCode":"P16","Count":1,"Height":300}],
+  "洗衣机": [{"TypeCode":"WP10","Count":1,"Height":1300}],
+  "热水器": [{"TypeCode":"WP16","Count":1,"Height":1800}],
+  "空调":   [{"TypeCode":"AC","Count":1,"Height":2200}],
+  "电脑":   [{"TypeCode":"P10","Count":2,"Height":300},{"TypeCode":"NET1","Count":1,"Height":300}],
+  "工位":   [{"TypeCode":"P10","Count":2,"Height":300},{"TypeCode":"NET2","Count":1,"Height":300}],
+  "床头":   [{"TypeCode":"USB","Count":1,"Height":700}],
+  "马桶":   [{"TypeCode":"WP10","Count":1,"Height":400,"Note":"智能马桶"}],
+  "净水":   [{"TypeCode":"WP10","Count":1,"Height":500}],
+  "油烟机": [{"TypeCode":"P10","Count":1,"Height":2200}],
+  "微波炉": [{"TypeCode":"P16","Count":1,"Height":1300}],
+  "烤箱":   [{"TypeCode":"P16","Count":1,"Height":500}],
+  "投影":   [{"TypeCode":"P10","Count":1,"Height":2800},{"TypeCode":"HDMI","Count":1,"Height":2800}]
+}

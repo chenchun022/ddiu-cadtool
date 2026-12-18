@@ -39,12 +39,18 @@ TOOLS = [
     ("DIUDIU_UCSWORLD", "UCS 回归世界",   "^C^C_TB_UCSWORLD ",  "把当前 UCS 一键恢复为世界坐标系", "ucs"),
     ("DIUDIU_HATCHPAT", "自定义填充图案", "^C^C_TB_HATCHPAT ",  "模板框内画线，预览平铺效果并保存为 .pat 填充图案", "hatch"),
     ("DIUDIU_RQD",      "等距排布 RQD",   "^C^C_TB_RQD ",       "矩形 / 图块沿直线等距排布并自动链式标注", "rqd"),
+    ("DIUDIU_LAYERS",   "图层预设",       "^C^C_TB_LAYERS ",    "一键生成施工图标准图层（颜色/线型/打印线宽）", "toolbox"),
+    ("DIUDIU_SOCKET",   "一键布置插座",   "^C^C_TB_SOCKET ",    "为设备定义插座需求，全图一键生成并统计", "ucs"),
 ]
 
-IMAGES = []  # (zip 内文件名, 磁盘路径)
+IMAGES = []  # (zip 内文件名, 磁盘路径)，多个工具复用同一图标时去重
+_seen = set()
 for _, _, _, _, icon in TOOLS:
     for size in (16, 32):
         name = f"diudiu-{icon}-{size}.png"
+        if name in _seen:
+            continue
+        _seen.add(name)
         IMAGES.append((name, os.path.join(RES, f"{icon}-{size}.png"), name))
 ICON_16 = {t[0]: f"diudiu-{t[4]}-16.png" for t in TOOLS}
 ICON_32 = {t[0]: f"diudiu-{t[4]}-32.png" for t in TOOLS}
@@ -159,6 +165,8 @@ def pop_menu_root_cui() -> str:
     out += submenu_ref("DD_PM_CLEAN", "DD_PMR_CLEAN")
     out += submenu_ref("DD_PM_HATCH", "DD_PMR_HATCH")
     out += submenu_ref("DD_PM_ARRANGE", "DD_PMR_ARRANGE")
+    out += submenu_ref("DD_PM_LAYER", "DD_PMR_LAYER")
+    out += submenu_ref("DD_PM_SOCKET", "DD_PMR_SOCKET")
     out += ['  </PopMenu>']
 
     out += sub_menu("DD_PM_CLEAN", "清理工具", [
@@ -173,6 +181,14 @@ def pop_menu_root_cui() -> str:
 
     out += sub_menu("DD_PM_ARRANGE", "排布工具", [
         menu_item("DD_PMI_RQD", "等距排布 RQD", "DIUDIU_RQD"),
+    ])
+
+    out += sub_menu("DD_PM_LAYER", "图层工具", [
+        menu_item("DD_PMI_LAYERS", "图层预设", "DIUDIU_LAYERS"),
+    ])
+
+    out += sub_menu("DD_PM_SOCKET", "机电工具", [
+        menu_item("DD_PMI_SOCKET", "一键布置插座", "DIUDIU_SOCKET"),
     ])
 
     out += ['</PopMenuRoot>', '']

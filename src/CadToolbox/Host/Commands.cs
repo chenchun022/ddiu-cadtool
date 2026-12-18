@@ -50,6 +50,65 @@ namespace CadToolbox.Host
         [CommandMethod("TB_RQD", CommandFlags.Modal)]
         public void Rqd() => RunBuiltIn("com.cadtoolbox.rqd");
 
+        [CommandMethod("TB_LAYERS", CommandFlags.Modal)]
+        public void Layers() => OpenBuiltIn("com.cadtoolbox.layers");
+
+        [CommandMethod("TB_LAYERS_APPLY", CommandFlags.Modal)]
+        public void LayersApply() => LayerTool().Apply(null);
+
+        [CommandMethod("TB_LAYERS_APPLY_CAT", CommandFlags.Modal)]
+        public void LayersApplyCat() => LayerTool().Apply(
+            LayerPresetCommands.PendingCategory == null
+                ? null
+                : new System.Collections.Generic.List<string>
+                    { LayerPresetCommands.PendingCategory });
+
+        [CommandMethod("TB_LAYER_SET", CommandFlags.Modal)]
+        public void LayerSet()
+        {
+            if (LayerPresetCommands.PendingLayer != null)
+                LayerTool().SetCurrent(LayerPresetCommands.PendingLayer);
+        }
+
+        [CommandMethod("TB_SOCKET", CommandFlags.Modal)]
+        public void Socket() => OpenBuiltIn("com.cadtoolbox.socket");
+
+        [CommandMethod("TB_SOCKET_PICK", CommandFlags.Modal)]
+        public void SocketPick() => SocketTool().PickDevice();
+
+        [CommandMethod("TB_SOCKET_SAVEDEF", CommandFlags.Modal)]
+        public void SocketSaveDef() => SocketTool().SaveCurrentDefinition();
+
+        [CommandMethod("TB_SOCKET_GEN_ALL", CommandFlags.Modal)]
+        public void SocketGenAll() => SocketTool().GenerateAll();
+
+        [CommandMethod("TB_SOCKET_GEN_SEL", CommandFlags.Modal)]
+        public void SocketGenSel() => SocketTool().GenerateSelected();
+
+        [CommandMethod("TB_SOCKET_STAT", CommandFlags.Modal)]
+        public void SocketStat() => SocketTool().Statistics(exportCsv: false);
+
+        [CommandMethod("TB_SOCKET_STAT_CSV", CommandFlags.Modal)]
+        public void SocketStatCsv() => SocketTool().Statistics(exportCsv: true);
+
+        private static LayerPresetTool LayerTool()
+        {
+            PluginManager.Initialize();
+            foreach (var tool in PluginManager.Tools)
+                if (tool.Id == "com.cadtoolbox.layers")
+                    return (LayerPresetTool)tool.GetInstance();
+            return new LayerPresetTool();
+        }
+
+        private static SocketLayoutTool SocketTool()
+        {
+            PluginManager.Initialize();
+            foreach (var tool in PluginManager.Tools)
+                if (tool.Id == "com.cadtoolbox.socket")
+                    return (SocketLayoutTool)tool.GetInstance();
+            return new SocketLayoutTool();
+        }
+
         private static HatchPatternTool HatchTool()
         {
             PluginManager.Initialize();

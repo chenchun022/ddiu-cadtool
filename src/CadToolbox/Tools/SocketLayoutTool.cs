@@ -1,0 +1,403 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using Autodesk.AutoCAD.DatabaseServices;
+using Autodesk.AutoCAD.EditorInput;
+using CadToolbox.Sockets;
+using CadToolbox.Sdk;
+
+namespace CadToolbox.Tools
+{
+    /// <summary>
+    /// 一键布置插座：
+    /// 1. 定义设备：点选一个设备块，编辑它需要的插座类型/数量/高度，
+    ///    保存进块定义（同名块共用，随图纸走）；
+    /// 2. 一键生成：全图扫描或框选设备模块，按定义在设备旁生成插座符号
+    ///    （带类型/高度/所属设备/回路属性，为后续连线配电箱统计预留）；
+    /// 3. 统计：按类型+高度汇总全图插座，可导出 CSV。
+    /// 未定义的设备按块名关键词套内置默认（电视/冰箱/洗衣机/空调等，
+    /// 可用 bundle Contents\Config\socket-defaults.json 覆盖）。
+    /// </summary>
+    public class SocketLayoutTool : IToolboxPlugin
+    {
+        public string Id => "com.cadtoolbox.socket";
+
+        /// <summary>生成前清除该设备之前生成的插座（防重复）。</summary>
+        public bool ClearOld { get; set; } = true;
+
+        /// <summary>当前正在编辑的设备定义（点选设备后填入）。</summary>
+        public DeviceSocketDefinition CurrentDefinition { get; set; }
+        public string CurrentBlockName { get; set; }
+
+        public UserControl CreateParameterView() => new SocketParameterView(this);
+
+        public void Execute(PluginContext context) =>
+            Ui.ToolboxWindow.OpenTool(FindSelf());
+
+        internal Plugins.ToolEntry FindSelf()
+        {
+            Plugins.PluginManager.Initialize();
+            foreach (var t in Plugins.PluginManager.Tools)
+                if (t.Id == Id) return t;
+            return null;
+        }
+
+        // ---------- 第 1 步：点选设备，载入定义 ----------
+
+        public void PickDevice()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            var ed = doc.Editor;
+
+            var prompt = new PromptEntityOptions("\n点选一个设备块（定义它的插座需求）：");
+            prompt.SetRejectMessage("\n请选择图块。");
+            prompt.AddAllowedClass(typeof(BlockReference), exactMatch: false);
+            var result = ed.GetEntity(prompt);
+            if (result.Status != PromptStatus.OK) return;
+
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var br = (BlockReference)tr.GetObject(result.ObjectId, OpenMode.ForRead);
+                var btr = (BlockTableRecord)tr.GetObject(br.BlockTableRecord, OpenMode.ForRead);
+                CurrentBlockName = btr.Name;
+                CurrentDefinition = SocketService.ResolveDefinition(tr, btr)
+                    ?? new DeviceSocketDefinition
+                    {
+                        DeviceName = btr.Name,
+                        Requirements = new List<SocketRequirement>
+                        {
+                            new SocketRequirement { TypeCode = "P10", Count = 1, Height = 300 }
+                        }
+                    };
+                tr.Commit();
+            }
+            ed.WriteMessage($"\n[丢丢工具] 已载入设备「{CurrentBlockName}」的插座定义，回参数页编辑。");
+            Ui.ToolboxWindow.OpenTool(FindSelf());
+        }
+
+        /// <summary>把当前编辑的定义保存进块定义。</summary>
+        public void SaveCurrentDefinition()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null || CurrentDefinition == null) return;
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var bt = (BlockTable)tr.GetObject(doc.Database.BlockTableId, OpenMode.ForRead);
+                if (!bt.Has(CurrentBlockName))
+                {
+                    doc.Editor.WriteMessage($"\n[丢丢工具] 找不到块「{CurrentBlockName}」。");
+                    return;
+                }
+                var btr = (BlockTableRecord)tr.GetObject(bt[CurrentBlockName], OpenMode.ForWrite);
+                CurrentDefinition.DeviceName = CurrentBlockName;
+                SocketService.SaveDefinition(tr, btr, CurrentDefinition);
+                tr.Commit();
+            }
+            doc.Editor.WriteMessage(
+                $"\n[丢丢工具] 设备「{CurrentBlockName}」插座定义已保存" +
+                $"（{CurrentDefinition.Requirements.Sum(r => r.Count)} 个插座，同名块共用）。");
+        }
+
+        // ---------- 第 2 步：一键生成 ----------
+
+        public void GenerateAll()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var devices = CollectDevices(doc.Database, tr, null);
+                var result = SocketService.Generate(doc.Database, tr, devices, ClearOld);
+                tr.Commit();
+                Report(doc.Editor, result, "全图");
+            }
+        }
+
+        public void GenerateSelected()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            var ed = doc.Editor;
+            var sel = ed.GetSelection(new PromptSelectionOptions
+            {
+                MessageForAdding = "\n框选要生成插座的设备模块："
+            });
+            if (sel.Status != PromptStatus.OK) return;
+
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                var ids = sel.Value.GetObjectIds().ToList();
+                var devices = CollectDevices(doc.Database, tr, ids);
+                var result = SocketService.Generate(doc.Database, tr, devices, ClearOld);
+                tr.Commit();
+                Report(ed, result, "框选");
+            }
+        }
+
+        /// <summary>
+        /// 收集设备实例：有插座定义（图内定义或块名默认）的块参照；
+        /// 排除插座符号块自身。ids 为 null 表示全图扫描当前空间。
+        /// </summary>
+        private List<BlockReference> CollectDevices(Database db, Transaction tr,
+            List<ObjectId> ids)
+        {
+            var list = new List<BlockReference>();
+            IEnumerable<ObjectId> source;
+            if (ids != null)
+            {
+                source = ids;
+            }
+            else
+            {
+                var space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForRead);
+                source = space.Cast<ObjectId>().ToList();
+            }
+
+            foreach (var id in source)
+            {
+                var br = tr.GetObject(id, OpenMode.ForRead) as BlockReference;
+                if (br == null) continue;
+                var btr = (BlockTableRecord)tr.GetObject(br.BlockTableRecord, OpenMode.ForRead);
+                if (btr.Name.StartsWith(SocketService.SymbolPrefix)) continue;
+                if (btr.IsLayout || btr.IsAnonymous) continue;
+                if (SocketService.ResolveDefinition(tr, btr) != null)
+                    list.Add(br);
+            }
+            return list;
+        }
+
+        private void Report(Editor ed, SocketService.GenerateResult result, string scope)
+        {
+            if (result.Devices == 0)
+            {
+                ed.WriteMessage(
+                    $"\n[丢丢工具] {scope}没有找到已定义插座需求的设备。" +
+                    "先点选设备定义，或确认块名含电视/冰箱/空调等关键词可套默认。");
+                return;
+            }
+            var detail = string.Join("，",
+                result.ByType.Select(kv => $"{kv.Key}×{kv.Value}"));
+            ed.WriteMessage(
+                $"\n[丢丢工具] 插座布置完成：{result.Devices} 个设备，生成 {result.Sockets} 个插座（{detail}）。" +
+                "\n插座排在设备下方，可整体移动微调；属性含类型/高度/所属设备。");
+        }
+
+        // ---------- 第 3 步：统计 ----------
+
+        public void Statistics(bool exportCsv)
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            Dictionary<string, int> stats;
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                stats = SocketService.Statistics(doc.Database, tr);
+                tr.Commit();
+            }
+            if (stats.Count == 0)
+            {
+                doc.Editor.WriteMessage("\n[丢丢工具] 图中还没有插座块（DD_SKT_*）。");
+                return;
+            }
+            var lines = stats.OrderByDescending(kv => kv.Value)
+                .Select(kv => $"  {kv.Key}：{kv.Value} 个");
+            doc.Editor.WriteMessage(
+                $"\n[丢丢工具] 插座统计（共 {stats.Values.Sum()} 个）：\n" +
+                string.Join("\n", lines));
+
+            if (exportCsv)
+            {
+                var sb = new StringBuilder();
+                sb.AppendLine("插座类型（高度）,数量");
+                foreach (var kv in stats.OrderByDescending(kv => kv.Value))
+                    sb.AppendLine($"{kv.Key},{kv.Value}");
+                var path = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
+                    "丢丢工具-插座统计.csv");
+                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
+                doc.Editor.WriteMessage($"\n[丢丢工具] 统计表已导出：{path}");
+            }
+        }
+    }
+
+    public class SocketParameterView : UserControl
+    {
+        public SocketParameterView(SocketLayoutTool tool)
+        {
+            var panel = new StackPanel { Margin = new Thickness(4, 8, 4, 8) };
+
+            TextBlock Label(string text) => new TextBlock
+            {
+                Text = text,
+                FontWeight = FontWeights.SemiBold,
+                Margin = new Thickness(0, 12, 0, 4)
+            };
+            Button CmdButton(string text, string command)
+            {
+                var btn = new Button
+                {
+                    Content = text,
+                    Height = 32,
+                    Padding = new Thickness(14, 0, 14, 0),
+                    Margin = new Thickness(0, 6, 8, 0),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    Cursor = System.Windows.Input.Cursors.Hand
+                };
+                btn.Click += (s, e) =>
+                {
+                    Ui.ToolboxWindow.HideForExecution();
+                    AcadHelper.ExecuteCommand(command);
+                };
+                return btn;
+            }
+
+            // 第 1 步：定义设备
+            panel.Children.Add(Label("第 1 步：定义设备需要的插座"));
+            var rowPick = new StackPanel { Orientation = Orientation.Horizontal };
+            rowPick.Children.Add(CmdButton("点选设备块", "TB_SOCKET_PICK"));
+            rowPick.Children.Add(new TextBlock
+            {
+                Text = tool.CurrentBlockName == null
+                    ? "（未选择设备）"
+                    : $"当前设备：{tool.CurrentBlockName}",
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(4, 6, 0, 0)
+            });
+            panel.Children.Add(rowPick);
+
+            if (tool.CurrentDefinition != null)
+            {
+                var rowsPanel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+                panel.Children.Add(rowsPanel);
+
+                void RebuildRows()
+                {
+                    rowsPanel.Children.Clear();
+                    foreach (var req in tool.CurrentDefinition.Requirements.ToList())
+                    {
+                        var row = new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Margin = new Thickness(0, 3, 0, 3)
+                        };
+                        var combo = new ComboBox
+                        {
+                            Width = 150,
+                            ItemsSource = SocketTypes.All.Select(t => t.Name).ToList(),
+                            SelectedIndex = SocketTypes.All.FindIndex(t => t.Code == req.TypeCode)
+                        };
+                        combo.SelectionChanged += (s, e) =>
+                        {
+                            if (combo.SelectedIndex >= 0)
+                            {
+                                req.TypeCode = SocketTypes.All[combo.SelectedIndex].Code;
+                                req.Height = SocketTypes.All[combo.SelectedIndex].DefaultHeight;
+                                RebuildRows();
+                            }
+                        };
+                        var txtCount = new TextBox
+                        {
+                            Text = req.Count.ToString(), Width = 44,
+                            Margin = new Thickness(6, 0, 0, 0)
+                        };
+                        txtCount.TextChanged += (s, e) =>
+                        {
+                            if (int.TryParse(txtCount.Text, out int v) && v >= 0) req.Count = v;
+                        };
+                        var txtHeight = new TextBox
+                        {
+                            Text = req.Height.ToString(), Width = 60,
+                            Margin = new Thickness(6, 0, 0, 0)
+                        };
+                        txtHeight.TextChanged += (s, e) =>
+                        {
+                            if (int.TryParse(txtHeight.Text, out int v) && v >= 0) req.Height = v;
+                        };
+                        var btnDel = new Button
+                        {
+                            Content = "删",
+                            Margin = new Thickness(6, 0, 0, 0),
+                            Padding = new Thickness(8, 2, 8, 2)
+                        };
+                        btnDel.Click += (s, e) =>
+                        {
+                            tool.CurrentDefinition.Requirements.Remove(req);
+                            RebuildRows();
+                        };
+                        row.Children.Add(combo);
+                        row.Children.Add(new TextBlock { Text = " ×", VerticalAlignment = VerticalAlignment.Center });
+                        row.Children.Add(txtCount);
+                        row.Children.Add(new TextBlock { Text = " 高", VerticalAlignment = VerticalAlignment.Center });
+                        row.Children.Add(txtHeight);
+                        row.Children.Add(btnDel);
+                        rowsPanel.Children.Add(row);
+                    }
+                }
+                RebuildRows();
+
+                var rowEdit = new StackPanel { Orientation = Orientation.Horizontal };
+                var btnAdd = new Button
+                {
+                    Content = "＋ 添加一种插座",
+                    Height = 30,
+                    Padding = new Thickness(12, 0, 12, 0),
+                    Margin = new Thickness(0, 6, 8, 0)
+                };
+                btnAdd.Click += (s, e) =>
+                {
+                    tool.CurrentDefinition.Requirements.Add(new SocketRequirement());
+                    RebuildRows();
+                };
+                var btnSave = new Button
+                {
+                    Content = "保存定义到设备块",
+                    Height = 30,
+                    Padding = new Thickness(12, 0, 12, 0),
+                    Margin = new Thickness(0, 6, 8, 0)
+                };
+                btnSave.Click += (s, e) =>
+                {
+                    Ui.ToolboxWindow.HideForExecution();
+                    AcadHelper.ExecuteCommand("TB_SOCKET_SAVEDEF");
+                };
+                rowEdit.Children.Add(btnAdd);
+                rowEdit.Children.Add(btnSave);
+                panel.Children.Add(rowEdit);
+            }
+
+            // 第 2 步：一键生成
+            panel.Children.Add(Label("第 2 步：一键生成插座"));
+            var chkClear = new CheckBox
+            {
+                Content = "生成前清除该设备之前生成的插座（防重复）",
+                IsChecked = tool.ClearOld,
+                Margin = new Thickness(0, 2, 0, 2)
+            };
+            chkClear.Checked += (s, e) => tool.ClearOld = true;
+            chkClear.Unchecked += (s, e) => tool.ClearOld = false;
+            panel.Children.Add(chkClear);
+
+            var rowGen = new StackPanel { Orientation = Orientation.Horizontal };
+            rowGen.Children.Add(CmdButton("全图设备一键生成", "TB_SOCKET_GEN_ALL"));
+            rowGen.Children.Add(CmdButton("框选设备生成", "TB_SOCKET_GEN_SEL"));
+            panel.Children.Add(rowGen);
+
+            // 第 3 步：统计
+            panel.Children.Add(Label("第 3 步：统计"));
+            var rowStat = new StackPanel { Orientation = Orientation.Horizontal };
+            rowStat.Children.Add(CmdButton("插座统计", "TB_SOCKET_STAT"));
+            rowStat.Children.Add(CmdButton("统计并导出 CSV", "TB_SOCKET_STAT_CSV"));
+            panel.Children.Add(rowStat);
+
+            Content = panel;
+        }
+    }
+}

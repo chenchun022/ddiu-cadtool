@@ -170,6 +170,15 @@ namespace CadToolbox.Host
                 dynamic subArrange = pop.AddSubMenu(pop.Count, "排布工具");
                 subArrange.AddMenuItem(subArrange.Count, "等距排布 RQD", Cancel + "_TB_RQD ");
 
+                dynamic subLayer = pop.AddSubMenu(pop.Count, "图层工具");
+                subLayer.AddMenuItem(subLayer.Count, "图层预设", Cancel + "_TB_LAYERS ");
+                subLayer.AddMenuItem(subLayer.Count, "一键生成全部图层", Cancel + "_TB_LAYERS_APPLY ");
+
+                dynamic subSocket = pop.AddSubMenu(pop.Count, "机电工具");
+                subSocket.AddMenuItem(subSocket.Count, "一键布置插座", Cancel + "_TB_SOCKET ");
+                subSocket.AddMenuItem(subSocket.Count, "全图生成插座", Cancel + "_TB_SOCKET_GEN_ALL ");
+                subSocket.AddMenuItem(subSocket.Count, "插座统计", Cancel + "_TB_SOCKET_STAT ");
+
                 bool inBar = false;
                 int insertAt = menuBar.Count;
                 for (int i = 0; i < menuBar.Count; i++)
