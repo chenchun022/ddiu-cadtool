@@ -84,7 +84,8 @@ namespace CadToolbox.Sockets
                     Requirements = reqs.Select(r => new SocketRequirement
                     {
                         TypeCode = r.TypeCode, Count = r.Count,
-                        Height = r.Height, Note = r.Note
+                        Height = r.Height, Usage = r.Usage,
+                        Voltage = r.Voltage, Is24H = r.Is24H, Note = r.Note
                     }).ToList()
                 };
             }
@@ -152,7 +153,11 @@ namespace CadToolbox.Sockets
         {
             var bt = (BlockTable)tr.GetObject(db.BlockTableId, OpenMode.ForRead);
             string name = SymbolPrefix + type.Code;
-            if (bt.Has(name)) return bt[name];
+            if (bt.Has(name))
+            {
+                EnsureAttDefs(tr, (BlockTableRecord)tr.GetObject(bt[name], OpenMode.ForWrite));
+                return bt[name];
+            }
 
             bt.UpgradeOpen();
             var btr = new BlockTableRecord { Name = name };
@@ -210,12 +215,42 @@ namespace CadToolbox.Sockets
                     TextString = ""
                 });
             }
-            AddAtt("TYPE", "插座类型", new Point3d(-s, -s - 90, 0), false);
-            AddAtt("H", "安装高度", new Point3d(-s, -s - 170, 0), false);
+            AddAtt("USAGE", "用途", new Point3d(-s, -s - 90, 0), false);
+            AddAtt("TYPE", "插座类型", new Point3d(-s, -s - 170, 0), false);
+            AddAtt("H", "安装高度", new Point3d(-s, -s - 250, 0), false);
             AddAtt("DEV", "所属设备", Point3d.Origin, true);
+            AddAtt("VOLT", "电压", Point3d.Origin, true);
+            AddAtt("H24", "24小时回路", Point3d.Origin, true);
             AddAtt("CIRCUIT", "回路编号", Point3d.Origin, true);
+            AddAtt("SEQ", "线序", Point3d.Origin, true);
 
             return id;
+        }
+
+        /// <summary>给已有符号块补齐新版属性定义（旧图纸升级用）。</summary>
+        private static void EnsureAttDefs(Transaction tr, BlockTableRecord btr)
+        {
+            var existing = new System.Collections.Generic.HashSet<string>();
+            foreach (ObjectId id in btr)
+            {
+                var attDef = tr.GetObject(id, OpenMode.ForRead) as AttributeDefinition;
+                if (attDef != null) existing.Add(attDef.Tag);
+            }
+            void AddIfMissing(string tag, string prompt, Point3d pos, bool invisible)
+            {
+                if (existing.Contains(tag)) return;
+                var att = new AttributeDefinition
+                {
+                    Tag = tag, Prompt = prompt, Position = pos,
+                    Height = 60, Invisible = invisible, TextString = ""
+                };
+                btr.AppendEntity(att);
+                tr.AddNewlyCreatedDBObject(att, true);
+            }
+            AddIfMissing("USAGE", "用途", new Point3d(-75, -165, 0), false);
+            AddIfMissing("VOLT", "电压", Point3d.Origin, true);
+            AddIfMissing("H24", "24小时回路", Point3d.Origin, true);
+            AddIfMissing("SEQ", "线序", Point3d.Origin, true);
         }
 
         // ---------- 一键布置 ----------
@@ -295,9 +330,20 @@ namespace CadToolbox.Sockets
                 attRef.SetAttributeFromBlock(attDef, br.BlockTransform);
                 switch (attDef.Tag)
                 {
-                    case "TYPE": attRef.TextString = type.Name; break;
-                    case "H": attRef.TextString = req.Height > 0 ? $"H={req.Height}" : "地面"; break;
+                    case "USAGE":
+                        attRef.TextString = string.IsNullOrEmpty(req.Usage)
+                            ? "" : req.Usage + "插座" + (req.Is24H ? " 24h" : "");
+                        break;
+                    case "TYPE":
+                        attRef.TextString = type.Name + $" {req.Voltage}V" +
+                            (req.Is24H ? " 24h" : "");
+                        break;
+                    case "H":
+                        attRef.TextString = req.Height > 0 ? $"H:{req.Height}mm" : "地面";
+                        break;
                     case "DEV": attRef.TextString = deviceName; break;
+                    case "VOLT": attRef.TextString = req.Voltage.ToString(); break;
+                    case "H24": attRef.TextString = req.Is24H ? "1" : "0"; break;
                     default: attRef.TextString = ""; break;
                 }
                 br.AttributeCollection.AppendAttribute(attRef);
@@ -345,6 +391,33 @@ namespace CadToolbox.Sockets
             }
         }
 
+        /// <summary>收集插座实例（全图或指定 ID），连线/统计共用。</summary>
+        public static System.Collections.Generic.List<BlockReference> CollectSockets(
+            Database db, Transaction tr,
+            System.Collections.Generic.List<ObjectId> ids = null)
+        {
+            System.Collections.Generic.IEnumerable<ObjectId> source;
+            if (ids != null)
+            {
+                source = ids;
+            }
+            else
+            {
+                var space = (BlockTableRecord)tr.GetObject(db.CurrentSpaceId, OpenMode.ForRead);
+                source = space.Cast<ObjectId>().ToList();
+            }
+            var list = new System.Collections.Generic.List<BlockReference>();
+            foreach (var id in source)
+            {
+                var br = tr.GetObject(id, OpenMode.ForRead) as BlockReference;
+                if (br == null) continue;
+                var btr = (BlockTableRecord)tr.GetObject(br.BlockTableRecord, OpenMode.ForRead);
+                if (btr.Name.StartsWith(SymbolPrefix))
+                    list.Add(br);
+            }
+            return list;
+        }
+
         // ---------- 统计 ----------
 
         /// <summary>统计全图插座块：按 类型+高度 分组计数。</summary>
@@ -360,15 +433,18 @@ namespace CadToolbox.Sockets
                 if (!btr.Name.StartsWith(SymbolPrefix)) continue;
 
                 string typeName = btr.Name.Substring(SymbolPrefix.Length);
-                string height = "";
+                string height = "", usage = "";
                 foreach (ObjectId attId in br.AttributeCollection)
                 {
                     var att = tr.GetObject(attId, OpenMode.ForRead) as AttributeReference;
                     if (att == null) continue;
                     if (att.Tag == "TYPE") typeName = att.TextString;
                     if (att.Tag == "H") height = att.TextString;
+                    if (att.Tag == "USAGE") usage = att.TextString;
                 }
-                var key = string.IsNullOrEmpty(height) ? typeName : $"{typeName}（{height}）";
+                var key = (string.IsNullOrEmpty(usage) ? "" : usage + " · ") +
+                          typeName +
+                          (string.IsNullOrEmpty(height) ? "" : $"（{height}）");
                 stats[key] = stats.TryGetValue(key, out var c) ? c + 1 : 1;
             }
             return stats;

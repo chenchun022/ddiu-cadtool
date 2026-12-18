@@ -39,8 +39,9 @@ TOOLS = [
     ("DIUDIU_UCSWORLD", "UCS 回归世界",   "^C^C_TB_UCSWORLD ",  "把当前 UCS 一键恢复为世界坐标系", "ucs"),
     ("DIUDIU_HATCHPAT", "自定义填充图案", "^C^C_TB_HATCHPAT ",  "模板框内画线，预览平铺效果并保存为 .pat 填充图案", "hatch"),
     ("DIUDIU_RQD",      "等距排布 RQD",   "^C^C_TB_RQD ",       "矩形 / 图块沿直线等距排布并自动链式标注", "rqd"),
-    ("DIUDIU_LAYERS",   "图层预设",       "^C^C_TB_LAYERS ",    "一键生成施工图标准图层（颜色/线型/打印线宽）", "toolbox"),
-    ("DIUDIU_SOCKET",   "一键布置插座",   "^C^C_TB_SOCKET ",    "为设备定义插座需求，全图一键生成并统计", "ucs"),
+    ("DIUDIU_LAYERS",   "图层预设",       "^C^C_TB_LAYERS ",    "一键生成施工图标准图层（颜色/线型/打印线宽）", "layers"),
+    ("DIUDIU_SOCKET",   "一键布置插座",   "^C^C_TB_SOCKET ",    "为设备定义插座需求，全图一键生成并统计", "socket"),
+    ("DIUDIU_LIGHT",    "灯具布置与回路", "^C^C_TB_LIGHT ",     "分区域布置灯具、一键连线标回路线序、功率统计", "lighting"),
 ]
 
 IMAGES = []  # (zip 内文件名, 磁盘路径)，多个工具复用同一图标时去重
@@ -189,6 +190,7 @@ def pop_menu_root_cui() -> str:
 
     out += sub_menu("DD_PM_SOCKET", "机电工具", [
         menu_item("DD_PMI_SOCKET", "一键布置插座", "DIUDIU_SOCKET"),
+        menu_item("DD_PMI_LIGHT", "灯具布置与回路", "DIUDIU_LIGHT"),
     ])
 
     out += ['</PopMenuRoot>', '']

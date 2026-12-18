@@ -28,6 +28,7 @@ namespace CadToolbox.Sockets
             new SocketType { Code = "TEL",   Name = "电话面板",       Layer = "弱电点位", DefaultHeight = 300 },
             new SocketType { Code = "AUDIO", Name = "音频面板",       Layer = "弱电点位", DefaultHeight = 300 },
             new SocketType { Code = "HDMI",  Name = "HDMI 面板",      Layer = "弱电点位", DefaultHeight = 300 },
+            new SocketType { Code = "T380",  Name = "三相插座 380V", Layer = "插座",     DefaultHeight = 500 },
         };
 
         public static SocketType Find(string code)
@@ -38,12 +39,22 @@ namespace CadToolbox.Sockets
         }
     }
 
-    /// <summary>一条插座需求：类型 × 数量，安装高度，备注。</summary>
+    /// <summary>
+    /// 一条插座需求：类型 × 数量，安装高度，用途，电压，是否 24 小时回路。
+    /// 例：收银机插座 H:500（220V 普通回路）、平冷冰箱 24h 插座 H:500。
+    /// </summary>
     public class SocketRequirement
     {
         public string TypeCode { get; set; } = "P10";
         public int Count { get; set; } = 1;
+        /// <summary>离地高度（mm）。</summary>
         public int Height { get; set; } = 300;
+        /// <summary>用途，如 收银机 / 平冷冰箱 / 冷柜 / 制冰机。</summary>
+        public string Usage { get; set; } = "";
+        /// <summary>电压：220 或 380。</summary>
+        public int Voltage { get; set; } = 220;
+        /// <summary>是否 24 小时供电回路（冰箱/冷柜等不断电设备）。</summary>
+        public bool Is24H { get; set; } = false;
         public string Note { get; set; } = "";
     }
 

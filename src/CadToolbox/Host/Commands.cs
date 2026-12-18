@@ -91,6 +91,45 @@ namespace CadToolbox.Host
         [CommandMethod("TB_SOCKET_STAT_CSV", CommandFlags.Modal)]
         public void SocketStatCsv() => SocketTool().Statistics(exportCsv: true);
 
+        [CommandMethod("TB_SOCKET_WIRE_ALL", CommandFlags.Modal)]
+        public void SocketWireAll() => SocketTool().WireAll();
+
+        [CommandMethod("TB_SOCKET_WIRE_SEL", CommandFlags.Modal)]
+        public void SocketWireSel() => SocketTool().WireSelected();
+
+        [CommandMethod("TB_LIGHT", CommandFlags.Modal)]
+        public void Light() => OpenBuiltIn("com.cadtoolbox.lighting");
+
+        [CommandMethod("TB_LIGHT_TWOLINE", CommandFlags.Modal)]
+        public void LightTwoLine() => LightTool().DeployTwoLines();
+
+        [CommandMethod("TB_LIGHT_GRID", CommandFlags.Modal)]
+        public void LightGrid() => LightTool().DeployGrid();
+
+        [CommandMethod("TB_LIGHT_LINE", CommandFlags.Modal)]
+        public void LightLine() => LightTool().DeployAlongLine();
+
+        [CommandMethod("TB_LIGHT_WIRE_ZONE", CommandFlags.Modal)]
+        public void LightWireZone() => LightTool().WireByZone();
+
+        [CommandMethod("TB_LIGHT_WIRE_SEL", CommandFlags.Modal)]
+        public void LightWireSel() => LightTool().WireSelected();
+
+        [CommandMethod("TB_LIGHT_STAT", CommandFlags.Modal)]
+        public void LightStat() => LightTool().Statistics(exportCsv: false);
+
+        [CommandMethod("TB_LIGHT_STAT_CSV", CommandFlags.Modal)]
+        public void LightStatCsv() => LightTool().Statistics(exportCsv: true);
+
+        private static LightingTool LightTool()
+        {
+            PluginManager.Initialize();
+            foreach (var tool in PluginManager.Tools)
+                if (tool.Id == "com.cadtoolbox.lighting")
+                    return (LightingTool)tool.GetInstance();
+            return new LightingTool();
+        }
+
         private static LayerPresetTool LayerTool()
         {
             PluginManager.Initialize();

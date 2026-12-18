@@ -178,6 +178,8 @@ namespace CadToolbox.Host
                 subSocket.AddMenuItem(subSocket.Count, "一键布置插座", Cancel + "_TB_SOCKET ");
                 subSocket.AddMenuItem(subSocket.Count, "全图生成插座", Cancel + "_TB_SOCKET_GEN_ALL ");
                 subSocket.AddMenuItem(subSocket.Count, "插座统计", Cancel + "_TB_SOCKET_STAT ");
+                subSocket.AddMenuItem(subSocket.Count, "灯具布置与回路", Cancel + "_TB_LIGHT ");
+                subSocket.AddMenuItem(subSocket.Count, "灯具统计", Cancel + "_TB_LIGHT_STAT ");
 
                 bool inBar = false;
                 int insertAt = menuBar.Count;

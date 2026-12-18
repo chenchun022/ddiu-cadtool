@@ -7,6 +7,8 @@ using System.Windows;
 using System.Windows.Controls;
 using Autodesk.AutoCAD.DatabaseServices;
 using Autodesk.AutoCAD.EditorInput;
+using CadToolbox.Circuits;
+using CadToolbox.Layers;
 using CadToolbox.Sockets;
 using CadToolbox.Sdk;
 
@@ -28,6 +30,10 @@ namespace CadToolbox.Tools
 
         /// <summary>生成前清除该设备之前生成的插座（防重复）。</summary>
         public bool ClearOld { get; set; } = true;
+
+        /// <summary>插座回路前缀（普通 WP、24 小时 WP24、380V 三相 TP）。</summary>
+        public string CircuitPrefix { get; set; } = "WP";
+        public int CircuitStart { get; set; } = 1;
 
         /// <summary>当前正在编辑的设备定义（点选设备后填入）。</summary>
         public DeviceSocketDefinition CurrentDefinition { get; set; }
@@ -190,6 +196,76 @@ namespace CadToolbox.Tools
                 "\n插座排在设备下方，可整体移动微调；属性含类型/高度/所属设备。");
         }
 
+        // ---------- 连线：按 24h / 电压分回路 ----------
+
+        public void WireAll()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                Wire(doc, tr, SocketService.CollectSockets(doc.Database, tr));
+                tr.Commit();
+            }
+        }
+
+        public void WireSelected()
+        {
+            var doc = AcadHelper.ActiveDocument;
+            if (doc == null) return;
+            var sel = doc.Editor.GetSelection(new PromptSelectionOptions
+            {
+                MessageForAdding = "\n框选要连线的插座："
+            });
+            if (sel.Status != PromptStatus.OK) return;
+            using (doc.LockDocument())
+            using (var tr = doc.Database.TransactionManager.StartTransaction())
+            {
+                Wire(doc, tr, SocketService.CollectSockets(
+                    doc.Database, tr, sel.Value.GetObjectIds().ToList()));
+                tr.Commit();
+            }
+        }
+
+        /// <summary>
+        /// 自动分回路：380V 单独回路（TP）、24 小时单独回路（WP24）、
+        /// 其余普通回路（WP），各自就近串链连到配电箱并标线序。
+        /// </summary>
+        private void Wire(Autodesk.AutoCAD.ApplicationServices.Document doc,
+            Transaction tr, List<BlockReference> sockets)
+        {
+            if (sockets.Count == 0)
+            {
+                doc.Editor.WriteMessage("\n[丢丢工具] 没有找到插座（先一键生成）。");
+                return;
+            }
+            var panel = CircuitService.FindPanelPoint(doc.Database, tr);
+            var groups = sockets.GroupBy(br =>
+            {
+                string volt = CircuitService.GetAttribute(tr, br, "VOLT");
+                string h24 = CircuitService.GetAttribute(tr, br, "H24");
+                if (volt == "380") return "TP";
+                if (h24 == "1") return CircuitPrefix + "24";
+                return CircuitPrefix;
+            });
+
+            int n = CircuitStart;
+            var report = new List<string>();
+            foreach (var group in groups)
+            {
+                string circuitId = $"{group.Key}{n++}";
+                var ordered = CircuitService.OrderByNearest(group.ToList(), panel);
+                int count = CircuitService.WireCircuit(doc.Database, tr, ordered, panel,
+                    circuitId, LayerNames.插座连线, LayerNames.回路编号);
+                report.Add($"{circuitId}×{count}");
+            }
+            CircuitStart = n;
+            doc.Editor.WriteMessage(
+                $"\n[丢丢工具] 插座连线完成：{string.Join("，", report)}" +
+                (panel.HasValue ? "，已连到配电箱。" : "。未找到配电箱块，连线未接箱。"));
+        }
+
         // ---------- 第 3 步：统计 ----------
 
         public void Statistics(bool exportCsv)
@@ -321,6 +397,32 @@ namespace CadToolbox.Tools
                         {
                             if (int.TryParse(txtHeight.Text, out int v) && v >= 0) req.Height = v;
                         };
+                        var txtUsage = new TextBox
+                        {
+                            Text = req.Usage, Width = 80,
+                            Margin = new Thickness(6, 0, 0, 0),
+                            ToolTip = "用途，如 收银机/平冷冰箱"
+                        };
+                        txtUsage.TextChanged += (s, e) => req.Usage = txtUsage.Text.Trim();
+                        var comboVolt = new ComboBox
+                        {
+                            Width = 70,
+                            Margin = new Thickness(6, 0, 0, 0),
+                            ItemsSource = new List<string> { "220V", "380V" },
+                            SelectedIndex = req.Voltage == 380 ? 1 : 0
+                        };
+                        comboVolt.SelectionChanged += (s, e) =>
+                            req.Voltage = comboVolt.SelectedIndex == 1 ? 380 : 220;
+                        var chk24 = new CheckBox
+                        {
+                            Content = "24h",
+                            IsChecked = req.Is24H,
+                            Margin = new Thickness(6, 0, 0, 0),
+                            VerticalAlignment = VerticalAlignment.Center,
+                            ToolTip = "24 小时供电回路"
+                        };
+                        chk24.Checked += (s, e) => req.Is24H = true;
+                        chk24.Unchecked += (s, e) => req.Is24H = false;
                         var btnDel = new Button
                         {
                             Content = "删",
@@ -335,8 +437,11 @@ namespace CadToolbox.Tools
                         row.Children.Add(combo);
                         row.Children.Add(new TextBlock { Text = " ×", VerticalAlignment = VerticalAlignment.Center });
                         row.Children.Add(txtCount);
-                        row.Children.Add(new TextBlock { Text = " 高", VerticalAlignment = VerticalAlignment.Center });
+                        row.Children.Add(new TextBlock { Text = " H:", VerticalAlignment = VerticalAlignment.Center });
                         row.Children.Add(txtHeight);
+                        row.Children.Add(txtUsage);
+                        row.Children.Add(comboVolt);
+                        row.Children.Add(chk24);
                         row.Children.Add(btnDel);
                         rowsPanel.Children.Add(row);
                     }
@@ -389,6 +494,13 @@ namespace CadToolbox.Tools
             rowGen.Children.Add(CmdButton("全图设备一键生成", "TB_SOCKET_GEN_ALL"));
             rowGen.Children.Add(CmdButton("框选设备生成", "TB_SOCKET_GEN_SEL"));
             panel.Children.Add(rowGen);
+
+            // 连线
+            panel.Children.Add(Label("一键连线（自动分 24h / 380V / 普通回路）"));
+            var rowWire = new StackPanel { Orientation = Orientation.Horizontal };
+            rowWire.Children.Add(CmdButton("全图插座连线", "TB_SOCKET_WIRE_ALL"));
+            rowWire.Children.Add(CmdButton("框选插座连线", "TB_SOCKET_WIRE_SEL"));
+            panel.Children.Add(rowWire);
 
             // 第 3 步：统计
             panel.Children.Add(Label("第 3 步：统计"));
