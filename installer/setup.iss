@@ -33,6 +33,8 @@ Source: "..\bundle\Contents\Lisp\RQDIST.lsp"; DestDir: "{app}\Contents\Lisp"; Fl
 Source: "..\bundle\Contents\Cui\Diudiu.cuix"; DestDir: "{app}\Contents\Cui"; Flags: ignoreversion
 ; 默认配置（插座布置默认规则等，可由用户自行修改覆盖）
 Source: "..\bundle\Contents\Config\*"; DestDir: "{app}\Contents\Config"; Flags: onlyifdoesntexist skipifsourcedoesntexist
+; 导入的填充图案库（原始 PAT 文件，放入 Contents\Patterns，插件启动时自动加入支持文件搜索路径）
+Source: "..\bundle\Contents\Patterns\*.PAT"; DestDir: "{app}\Contents\Patterns"; Flags: ignoreversion skipifsourcedoesntexist
 ; 外部插件目录（保留空目录，用户往里放插件）
 Source: "..\bundle\Contents\Plugins\*"; DestDir: "{app}\Contents\Plugins"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 

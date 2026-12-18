@@ -52,5 +52,9 @@ namespace CadToolbox.Host
         /// <summary>带图标的经典菜单局部 CUIx：Contents\Cui\Diudiu.cuix（与 net48 同级）。</summary>
         public static string CuiFilePath =>
             Path.GetFullPath(Path.Combine(AssemblyDirectory, "..", "Cui", "Diudiu.cuix"));
+
+        /// <summary>导入的填充图案库：Contents\Patterns（原始 .PAT，HATCH 直接选用）。</summary>
+        public static string PatternsDirectory =>
+            Path.GetFullPath(Path.Combine(AssemblyDirectory, "..", "Patterns"));
     }
 }

@@ -6,6 +6,7 @@ using Autodesk.AutoCAD.ApplicationServices;
 using Autodesk.AutoCAD.DatabaseServices;
 using CadToolbox.PlotStyles;
 using CadToolbox.Sdk;
+using AcadApp = Autodesk.AutoCAD.ApplicationServices.Application;
 
 namespace CadToolbox.Tools
 {
@@ -36,7 +37,7 @@ namespace CadToolbox.Tools
         {
             try
             {
-                var root = Application.GetSystemVariable("ROAMABLEROOTPREFIX") as string;
+                var root = AcadApp.GetSystemVariable("ROAMABLEROOTPREFIX") as string;
                 if (!string.IsNullOrEmpty(root))
                     return Path.Combine(root, "Plotters", "Plot Styles");
             }
@@ -62,12 +63,27 @@ namespace CadToolbox.Tools
             {
                 var layouts = (DBDictionary)tr.GetObject(
                     doc.Database.LayoutDictionaryId, OpenMode.ForRead);
+                // 布局的打印样式存在数据库的 PlotSettings 字典里（键 = 布局名），
+                // Layout 对象本身没有 PlotStyleSheet 属性（2022 实测）。
+                DBDictionary psDict = null;
+                if (!doc.Database.PlotSettingsDictionaryId.IsNull)
+                    psDict = (DBDictionary)tr.GetObject(
+                        doc.Database.PlotSettingsDictionaryId, OpenMode.ForRead);
+                int applied = 0;
                 foreach (DBDictionaryEntry entry in layouts)
                 {
-                    var layout = (Layout)tr.GetObject(entry.Value, OpenMode.ForWrite);
-                    layout.PlotStyleSheet = style.Name + ".ctb";
+                    var layout = (Layout)tr.GetObject(entry.Value, OpenMode.ForRead);
+                    if (psDict == null || !psDict.Contains(layout.LayoutName)) continue;
+                    var ps = tr.GetObject(psDict.GetAt(layout.LayoutName), OpenMode.ForWrite)
+                        as PlotSettings;
+                    if (ps == null) continue;
+                    PlotSettingsValidator.Current.SetCurrentStyleSheet(
+                        ps, style.Name + ".ctb");
+                    applied++;
                 }
                 tr.Commit();
+                doc.Editor.WriteMessage(
+                    $"\n[丢丢工具] 已为 {applied} 个布局设置打印样式「{style.Name}.ctb」。");
             }
             doc.Editor.WriteMessage(
                 $"\n[丢丢工具] 打印样式「{style.Name}.ctb」已安装并设为当前图纸打印样式" +

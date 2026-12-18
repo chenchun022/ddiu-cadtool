@@ -10,3 +10,7 @@ bundle/Contents/net48/*.dll
 bundle/Contents/net48/*.pdb
 bundle/Contents/Plugins/HelloPlugin/*.dll
 bundle/Contents/Plugins/HelloPlugin/*.pdb
+
+# 导入的填充图案库（第三方素材，本地从 W:\Work\CAD文件\CAD图库\CAD填充图案 拷贝，不入公开库）
+bundle/Contents/Patterns/
+

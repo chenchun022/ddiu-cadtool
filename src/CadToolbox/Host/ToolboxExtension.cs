@@ -28,6 +28,8 @@ namespace CadToolbox.Host
         public void Initialize()
         {
             PluginManager.Initialize();
+            // 把随 bundle 分发的填充图案库目录加入支持文件搜索路径（HATCH 直接可选）
+            EnsurePatternSupportPath();
             // 菜单栏默认可能被关（MENUBAR=0），按用户要求确保显示
             try
             {
@@ -46,6 +48,44 @@ namespace CadToolbox.Host
 
         /// <summary>供 TB_MENU 命令调用：菜单丢失/未加载时手动补回。</summary>
         public static void RebuildClassicMenu() => EnsureClassicMenu();
+
+        /// <summary>
+        /// 把 Contents\Patterns（导入的 180 个原始 .PAT 图案文件）加入「支持文件搜索路径」，
+        /// 这样 HATCH 的「用户自定义」和 HPNAME 能直接按原图案名调用，无需手工配路径。
+        /// 通过 COM Preferences.Files.SupportPath 修改：当前会话立即生效并保存到配置。
+        /// 已存在则跳过；失败只写日志，不影响插件加载。
+        /// </summary>
+        private static void EnsurePatternSupportPath()
+        {
+            try
+            {
+                var dir = IconLoader.PatternsDirectory.TrimEnd('\\');
+                if (!System.IO.Directory.Exists(dir)) return;
+
+                dynamic prefs = Application.Preferences; // COM Preferences（编译期类型为 object）
+                dynamic files = prefs.Files;
+                string current = (string)files.SupportPath ?? "";
+                foreach (var part in current.Split(';'))
+                    if (string.Equals(part.Trim().TrimEnd('\\'), dir,
+                            StringComparison.OrdinalIgnoreCase))
+                        return;
+
+                files.SupportPath = string.IsNullOrEmpty(current)
+                    ? dir
+                    : current.TrimEnd(';') + ";" + dir;
+            }
+            catch (System.Exception ex)
+            {
+                try
+                {
+                    var log = System.IO.Path.Combine(
+                        System.IO.Path.GetTempPath(), "DiudiuToolbox.log");
+                    System.IO.File.AppendAllText(log,
+                        $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] 填充图案支持路径添加失败：{ex.Message}\r\n");
+                }
+                catch { /* 写不了日志就跳过 */ }
+            }
+        }
 
         /// <summary>
         /// 确保「丢丢工具」下拉菜单出现在经典菜单栏：
