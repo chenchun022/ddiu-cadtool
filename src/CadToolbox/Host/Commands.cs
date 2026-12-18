@@ -1,0 +1,103 @@
+using Autodesk.AutoCAD.Runtime;
+using CadToolbox.Plugins;
+using CadToolbox.Tools;
+using CadToolbox.Ui;
+
+namespace CadToolbox.Host
+{
+    /// <summary>
+    /// 命令行入口（TB_ 前缀避免与已有命令冲突）。
+    /// TB_TOOLBOX 打开丢丢工具；TB_* 打开工具页/直达；
+    /// TB_*_RUN 是参数页「执行」转发到的真正执行命令
+    /// （弹窗按钮不在命令上下文，必须转命令行执行）。
+    /// </summary>
+    public class Commands
+    {
+        [CommandMethod("TB_TOOLBOX", CommandFlags.Modal)]
+        public void OpenToolbox() => ToolboxWindow.ShowToolbox();
+
+        /// <summary>手动重建经典菜单栏里的「丢丢工具」菜单（菜单被工作空间/配置弄丢时用）。</summary>
+        [CommandMethod("TB_MENU", CommandFlags.Modal)]
+        public void RebuildMenu() => ToolboxExtension.RebuildClassicMenu();
+
+        [CommandMethod("TB_Z0", CommandFlags.Modal)]
+        public void ZZero() => OpenBuiltIn("com.cadtoolbox.zzero");
+
+        [CommandMethod("TB_Z0_RUN", CommandFlags.Modal)]
+        public void ZZeroRun() => RunBuiltIn("com.cadtoolbox.zzero");
+
+        [CommandMethod("TB_PLANVIEW", CommandFlags.Modal)]
+        public void PlanView() => RunBuiltIn("com.cadtoolbox.planview");
+
+        [CommandMethod("TB_UCSWORLD", CommandFlags.Modal)]
+        public void UcsWorld() => RunBuiltIn("com.cadtoolbox.ucsworld");
+
+        [CommandMethod("TB_HATCHPAT", CommandFlags.Modal)]
+        public void HatchPattern() => OpenBuiltIn("com.cadtoolbox.hatchpattern");
+
+        [CommandMethod("TB_HATCH_TEMPLATE", CommandFlags.Modal)]
+        public void HatchTemplate() => HatchTool().GenerateTemplate();
+
+        [CommandMethod("TB_HATCH_PREVIEW", CommandFlags.Modal)]
+        public void HatchPreview() => HatchTool().Preview();
+
+        [CommandMethod("TB_HATCH_SAVE", CommandFlags.Modal)]
+        public void HatchSave() => HatchTool().SavePattern();
+
+        [CommandMethod("TB_HATCH_CLEAR", CommandFlags.Modal)]
+        public void HatchClear() => HatchTool().ClearTemplateAndPreview();
+
+        [CommandMethod("TB_RQD", CommandFlags.Modal)]
+        public void Rqd() => RunBuiltIn("com.cadtoolbox.rqd");
+
+        private static HatchPatternTool HatchTool()
+        {
+            PluginManager.Initialize();
+            foreach (var tool in PluginManager.Tools)
+                if (tool.Id == "com.cadtoolbox.hatchpattern")
+                    return (HatchPatternTool)tool.GetInstance();
+            return new HatchPatternTool();
+        }
+
+        /// <summary>打开工具：有参数页进参数页，无参数直接执行。</summary>
+        private static void OpenBuiltIn(string id)
+        {
+            PluginManager.Initialize();
+            foreach (var tool in PluginManager.Tools)
+            {
+                if (tool.Id != id) continue;
+                var plugin = tool.GetInstance();
+                if (plugin.CreateParameterView() == null)
+                    plugin.Execute(AcadHelper.CreateContext());
+                else
+                    ToolboxWindow.OpenTool(tool);
+                return;
+            }
+        }
+
+        /// <summary>直接执行工具（参数已保存在工具实例上，参数页设置生效）。</summary>
+        private static void RunBuiltIn(string id)
+        {
+            PluginManager.Initialize();
+            foreach (var tool in PluginManager.Tools)
+            {
+                if (tool.Id != id) continue;
+                tool.GetInstance().Execute(AcadHelper.CreateContext());
+                return;
+            }
+        }
+
+        /// <summary>工具卡片/工具条点击无参数工具时，按工具 ID 映射到执行命令。</summary>
+        public static string RunCommandByToolId(string id)
+        {
+            switch (id)
+            {
+                case "com.cadtoolbox.zzero": return "TB_Z0_RUN";
+                case "com.cadtoolbox.planview": return "TB_PLANVIEW";
+                case "com.cadtoolbox.ucsworld": return "TB_UCSWORLD";
+                case "com.cadtoolbox.rqd": return "TB_RQD";
+                default: return null;
+            }
+        }
+    }
+}

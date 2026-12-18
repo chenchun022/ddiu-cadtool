@@ -1,0 +1,1 @@
+{"assembly":"HelloPlugin.dll","category":"外部插件","description":"演示外部插件如何接入工具箱（懒加载）","entryType":"HelloPlugin.HelloTool","icon":"icon.png","id":"com.example.hello","loadOnStartup":false,"name":"示例插件","targetFrameworks":["net48"]}

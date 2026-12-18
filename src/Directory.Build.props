@@ -1,0 +1,9 @@
+<Project>
+  <!--
+    AutoCAD 安装目录。默认按 2022 版写；
+    如果你的 CAD 装在别处，改这里一处即可（或在 VS 里用属性覆盖）。
+  -->
+  <PropertyGroup>
+    <AcadDir Condition="'$(AcadDir)'==''">C:\Program Files\Autodesk\AutoCAD 2022</AcadDir>
+  </PropertyGroup>
+</Project>

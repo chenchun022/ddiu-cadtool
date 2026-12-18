@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <AssemblyName>HelloPlugin</AssemblyName>
+    <RootNamespace>HelloPlugin</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <OutputType>Library</OutputType>
+    <!-- samples 不在 src 下，继承不到 src/Directory.Build.props，这里单独给默认值；
+       本机 CAD 装在别处就改这里（或命令行 -p:AcadDir=...） -->
+    <AcadDir Condition="'$(AcadDir)'==''">C:\Program Files\Autodesk\AutoCAD 2022</AcadDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- SDK 运行时由宿主 CadToolbox.dll 所在目录提供，不复制到插件目录 -->
+    <ProjectReference Include="..\..\src\CadToolbox.Sdk\CadToolbox.Sdk.csproj">
+      <Private>false</Private>
+    </ProjectReference>
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Document 在 AcCoreMgd，Editor/Application 在 AcMgd；Copy Local=False，运行时由 AutoCAD 提供 -->
+    <Reference Include="AcCoreMgd">
+      <HintPath>$(AcadDir)\AcCoreMgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="AcMgd">
+      <HintPath>$(AcadDir)\AcMgd.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

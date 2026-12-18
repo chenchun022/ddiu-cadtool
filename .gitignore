@@ -1,0 +1,12 @@
+# 构建中间产物与输出
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# 编译产物：dotnet build 后手动拷入 bundle 用于部署，不纳入版本库
+bundle/Contents/net48/*.dll
+bundle/Contents/net48/*.pdb
+bundle/Contents/Plugins/HelloPlugin/*.dll
+bundle/Contents/Plugins/HelloPlugin/*.pdb

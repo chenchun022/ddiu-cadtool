@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Autodesk Autoloader 清单：把整个 CadToolbox.bundle 文件夹放进
+  %APPDATA%\Autodesk\ApplicationPlugins\ 后，CAD 启动时自动加载。
+  当前只声明 net48 版（AutoCAD 2020-2024，Series R23.1-R24.3），
+  首版以 2022（R24.1）为目标验证；2025 版（net8）后续在此追加 Components 段。
+-->
+<ApplicationPackage SchemaVersion="1.0"
+                    AutodeskProduct="AutoCAD"
+                    Name="丢丢工具"
+                    Description="丢丢工具：经典菜单栏入口、分类工具弹窗、可停靠工具条、可扩展插件"
+                    AppVersion="1.0.0"
+                    ProductCode="{7c7596fa-a6fb-40b9-a8b9-fa80affc614b}"
+                    UpgradeCode="{41260c38-8e03-45c6-8f5d-630657e8d806}">
+  <CompanyDetails Name="丢丢工具" />
+  <Components>
+    <!-- SupportPath：把 Contents\Cui 加进 CAD 支持文件搜索路径，
+         这样 CUILOAD / MenuGroups.Load 记住的局部菜单 Diudiu.cuix 下次启动仍能按文件名找到 -->
+    <RuntimeRequirements OS="Win64" Platform="AutoCAD"
+                         SeriesMin="R23.1" SeriesMax="R24.3"
+                         SupportPath="./Contents/Cui" />
+    <ComponentEntry AppName="丢丢工具"
+                    Version="1.0.0"
+                    ModuleName="./Contents/net48/CadToolbox.dll"
+                    AppDescription="丢丢工具"
+                    LoadOnCommandInvocation="False"
+                    LoadOnAutoCADStartup="True" />
+  </Components>
+</ApplicationPackage>
