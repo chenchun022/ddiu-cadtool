@@ -32,8 +32,10 @@ namespace CadToolbox.Sockets
             var dict = (DBDictionary)tr.GetObject(btr.ExtensionDictionary, OpenMode.ForRead);
             if (!dict.Contains(DictKey)) return null;
             var xrec = (Xrecord)tr.GetObject(dict.GetAt(DictKey), OpenMode.ForRead);
-            var json = xrec.Data?.AsArray()
-                .FirstOrDefault(v => v.TypeCode == (int)DxfCode.Text)?.Value as string;
+            var json = xrec.Data == null ? null : xrec.Data.AsArray()
+                .Where(v => v.TypeCode == (int)DxfCode.Text)
+                .Select(v => v.Value as string)
+                .FirstOrDefault();
             if (string.IsNullOrEmpty(json)) return null;
             try
             {
@@ -380,9 +382,10 @@ namespace CadToolbox.Sockets
                 var btr = (BlockTableRecord)tr.GetObject(br.BlockTableRecord, OpenMode.ForRead);
                 if (!btr.Name.StartsWith(SymbolPrefix)) continue;
                 var xdata = br.GetXDataForApplication(XDataApp);
-                var src = xdata?.AsArray()
-                    .FirstOrDefault(v => v.TypeCode == (int)DxfCode.ExtendedDataAsciiString)
-                    ?.Value as string;
+                var src = xdata == null ? null : xdata.AsArray()
+                    .Where(v => v.TypeCode == (int)DxfCode.ExtendedDataAsciiString)
+                    .Select(v => v.Value as string)
+                    .FirstOrDefault();
                 if (src != null && handles.Contains(src))
                 {
                     br.UpgradeOpen();

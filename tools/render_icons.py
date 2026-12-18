@@ -7,7 +7,7 @@ SVG 源文件在 src/CadToolbox/Resources/svg/，改图标只改 SVG，重跑本
     python tools/render_icons.py
 依赖（任一即可）：
     pip install cairosvg        # 推荐
-    或系统装 resvg / rsvg-convert 命令行
+    或系统装 resvg / rsvg-convert / ffmpeg（含 librsvg）命令行
 输出：src/CadToolbox/Resources/<name>-16.png / -32.png / -64.png
 """
 import os
@@ -30,6 +30,10 @@ def render_cairosvg(svg_path, png_path, size):
 def render_cli(tool, svg_path, png_path, size):
     if tool == "resvg":
         cmd = ["resvg", "-w", str(size), "-h", str(size), svg_path, png_path]
+    elif tool == "ffmpeg":  # ffmpeg 自带 librsvg 解码器
+        cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+               "-i", svg_path, "-vf", f"scale={size}:{size}:flags=lanczos",
+               "-frames:v", "1", png_path]
     else:  # rsvg-convert
         cmd = ["rsvg-convert", "-w", str(size), "-h", str(size),
                svg_path, "-o", png_path]
@@ -41,7 +45,8 @@ def main():
         import cairosvg  # noqa: F401
         method = "cairosvg"
     except ImportError:
-        method = next((t for t in ("resvg", "rsvg-convert") if shutil.which(t)), None)
+        method = next((t for t in ("resvg", "rsvg-convert", "ffmpeg")
+                       if shutil.which(t)), None)
     if method is None:
         print("没有可用的 SVG 渲染器，请先安装：pip install cairosvg")
         sys.exit(1)

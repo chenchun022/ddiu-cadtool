@@ -31,6 +31,8 @@ Source: "..\bundle\Contents\net48\CadToolbox.Sdk.dll"; DestDir: "{app}\Contents\
 Source: "..\bundle\Contents\Lisp\RQDIST.lsp"; DestDir: "{app}\Contents\Lisp"; Flags: ignoreversion
 ; 经典菜单栏「丢丢工具」局部菜单（带图标的 CUIx，由 tools\build_cuix.py 生成）
 Source: "..\bundle\Contents\Cui\Diudiu.cuix"; DestDir: "{app}\Contents\Cui"; Flags: ignoreversion
+; 默认配置（插座布置默认规则等，可由用户自行修改覆盖）
+Source: "..\bundle\Contents\Config\*"; DestDir: "{app}\Contents\Config"; Flags: onlyifdoesntexist skipifsourcedoesntexist
 ; 外部插件目录（保留空目录，用户往里放插件）
 Source: "..\bundle\Contents\Plugins\*"; DestDir: "{app}\Contents\Plugins"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
